@@ -63,7 +63,7 @@
 
   async function request(path, options = {}) {
     const headers = new Headers(options.headers || {});
-    if (state.token) headers.set("Authorization", `Bearer ${state.token}`);
+    if (state.token && path !== "/api/health") headers.set("Authorization", `Bearer ${state.token}`);
     const response = await fetch(apiUrl(path), { ...options, headers, cache: "no-store", signal: AbortSignal.timeout(15000) });
     const data = await response.json().catch(() => ({ error: "Máy chủ trả về dữ liệu không hợp lệ" }));
     if (response.status === 401 && state.health?.anonymous_sessions && !options.retried) {
@@ -106,7 +106,7 @@
     $("fileLimit").textContent = `Tối đa ${formatBytes(state.health.max_upload_bytes || 2 * 1024 ** 3)}`;
     const limits = state.health.public_limits;
     $("usageLimits").textContent = limits
-      ? `Tối đa ${Math.floor(limits.video_seconds / 60)} phút/video · ${limits.attempts_per_hour} lượt bắt đầu mỗi giờ · ${limits.active_per_session} video đang xử lý mỗi phiên.`
+      ? `${limits.video_seconds ? `Tối đa ${Math.floor(limits.video_seconds / 60)} phút/video` : "Không giới hạn thời lượng video"} · ${limits.attempts_per_hour} lượt bắt đầu mỗi giờ · ${limits.active_per_session} video đang xử lý mỗi phiên.`
       : "";
     $("retentionHint").textContent = `Lịch sử riêng trên trình duyệt này. Kết quả được giữ ${state.health.retention_hours || 24} giờ; hãy lưu về máy để giữ lâu hơn.`;
     if (!state.storageAvailable) $("retentionHint").textContent += " Trình duyệt đang chặn lưu phiên: hãy giữ tab này mở và tải kết quả về máy.";
@@ -200,19 +200,33 @@
     const xhr = new XMLHttpRequest();
     state.xhr = xhr;
     xhr.open("POST", apiUrl("/api/jobs"));
-    xhr.timeout = 10 * 60 * 1000;
     if (state.token) xhr.setRequestHeader("Authorization", `Bearer ${state.token}`);
+    let uploadSent = false;
+    let idleTimer;
+    function resetIdleTimer() {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => xhr.abort(), 120_000);
+    }
     xhr.upload.onprogress = (event) => {
+      resetIdleTimer();
+      $("uploadStatus").textContent = "Đang tải video lên…";
       if (!event.lengthComputable) return;
-      const percent = Math.round(event.loaded / event.total * 100);
-      $("uploadProgress").classList.remove("hidden");
-      $("uploadPercent").textContent = `${percent}%`;
-      $("uploadBar").value = percent;
+      $("uploadPercent").textContent = `${formatBytes(event.loaded)} / ${formatBytes(event.total)}`;
+      $("uploadBar").value = event.loaded / event.total * 100;
     };
-    xhr.onload = async () => {
+    xhr.upload.onload = () => {
+      uploadSent = true;
+      $("uploadStatus").textContent = "Đang chờ máy chủ xác nhận…";
+      $("uploadBar").removeAttribute("value");
+      resetIdleTimer();
+    };
+    xhr.onloadend = () => {
+      clearTimeout(idleTimer);
       state.xhr = null;
       $("uploadProgress").classList.add("hidden");
       $("submitButton").disabled = false;
+    };
+    xhr.onload = () => {
       let payload;
       try { payload = JSON.parse(xhr.responseText); } catch { payload = {}; }
       if (xhr.status < 200 || xhr.status >= 300 || !payload.job) {
@@ -226,13 +240,18 @@
       startPolling();
       loadHistory();
     };
-    xhr.ontimeout = xhr.onerror = () => {
-      state.xhr = null;
-      $("uploadProgress").classList.add("hidden");
-      $("submitButton").disabled = false;
-      showError($("formError"), "Upload bị gián đoạn. Kiểm tra địa chỉ API và kết nối mạng.");
+    xhr.onerror = xhr.onabort = () => {
+      showError($("formError"), uploadSent
+        ? "Chưa nhận được xác nhận. Kiểm tra Video gần đây trước khi tải lại."
+        : "Tải video lên bị gián đoạn. Kiểm tra mạng rồi thử lại.");
+      if (uploadSent) loadHistory();
     };
     $("submitButton").disabled = true;
+    $("uploadStatus").textContent = "Đang kết nối để tải video lên…";
+    $("uploadPercent").textContent = "0%";
+    $("uploadBar").value = 0;
+    $("uploadProgress").classList.remove("hidden");
+    resetIdleTimer();
     xhr.send(data);
   }
 
@@ -451,9 +470,9 @@
       return;
     }
     try {
-      state.health = await request("/api/health");
+      setConnection("Đang kết nối dịch vụ…", "connecting");
+      [state.health] = await Promise.all([request("/api/health"), ensureSession()]);
       if (!state.health.anonymous_sessions) throw new Error("Dịch vụ đang cập nhật phiên dùng tự động. Vui lòng thử lại sau.");
-      await ensureSession();
       populateOptions();
       setConnection("Đã kết nối", "online");
       $("reconnectButton").classList.add("hidden");

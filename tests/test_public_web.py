@@ -75,7 +75,7 @@ def test_anonymous_no_shared_key_and_isolated_jobs(public_server):
     health=json.loads(_request(base+'/api/health')[2])
     assert health['anonymous_sessions'] and not health['auth_required']
     assert health['max_upload_bytes']==100*1024**2
-    assert health['public_limits']['video_seconds']==300
+    assert health['public_limits']['video_seconds']==0
     a,b=session(base),session(base)
     assert _request(base+'/api/jobs')[0]==401
     job=upload(base,a)
@@ -173,7 +173,7 @@ def test_public_worker_gets_private_cache_and_duration_limit(tmp_path, monkeypat
     request=json.loads((job.directory/'request.json').read_text())
     assert request['cache_dir']==str(job.directory/'cache')
     assert request['model_cache_dir']==str(manager.cache_dir)
-    assert request['max_video_seconds']==300
+    assert request['max_video_seconds']==0
     assert request['owner']=='a'*32
     assert job.status=='failed'
     manager.shutdown()

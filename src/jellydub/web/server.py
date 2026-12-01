@@ -557,7 +557,7 @@ class JobManager:
         error = None
         cancel_started = None
         while True:
-            if (self.public_limits and job.owner and job.started_at is not None
+            if (self.public_limits and self.public_limits.runtime_seconds and job.owner and job.started_at is not None
                     and time.time() - job.started_at > self.public_limits.runtime_seconds):
                 self._terminate(job, force=True)
                 return offset, None, "Video vượt quá thời gian xử lý cho phép. Hãy thử video ngắn hơn."

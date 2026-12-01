@@ -71,3 +71,16 @@ def test_worker_rejects_long_video_before_loading_models(tmp_path,monkeypatch):
     assert worker.run(request)==1
     event=json.loads((tmp_path/'events.jsonl').read_text().splitlines()[-1])
     assert '5 phút' in event['message']
+
+
+def test_worker_accepts_long_video_without_duration_limit(tmp_path, monkeypatch):
+    import jellydub.ffmpeg
+    request = _request(tmp_path)
+    data = json.loads(request.read_text())
+    data['max_video_seconds'] = 0
+    request.write_text(json.dumps(data))
+    monkeypatch.setattr(jellydub.ffmpeg, 'duration', lambda path: 3600)
+    called = []
+    monkeypatch.setattr(worker.pipeline, 'auto', lambda *a, **k: called.append(True) or {})
+    assert worker.run(request) == 0
+    assert called == [True]

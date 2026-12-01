@@ -66,7 +66,7 @@
             <label class="check"><input id="mp4" name="mp4" type="checkbox" checked> Tạo video MP4 dễ mở</label>
           </div>
           <div class="upload-progress hidden" id="uploadProgress">
-            <div><span>Đang tải video lên</span><strong id="uploadPercent">0%</strong></div>
+            <div><span id="uploadStatus" role="status">Đang kết nối để tải video lên…</span><strong id="uploadPercent">0%</strong></div>
             <progress id="uploadBar" aria-label="Tiến độ chuyển video" max="100" value="0"></progress>
           </div>
           <div class="alert hidden" id="formError" role="alert"></div>

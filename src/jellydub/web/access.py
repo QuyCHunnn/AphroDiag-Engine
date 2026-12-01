@@ -15,17 +15,18 @@ import time
 @dataclass(frozen=True)
 class PublicLimits:
     upload_bytes: int = 100 * 1024**2
-    video_seconds: int = 300
+    video_seconds: int = 0
     active_per_session: int = 1
     attempts_per_hour: int = 3
     sessions_per_hour: int = 30
-    runtime_seconds: int = 1800
+    runtime_seconds: int = 0
     retention_hours: int = 24
     download_seconds: int = 900
 
     def __post_init__(self):
-        if any(type(value) is not int or value < 1 for value in vars(self).values()):
-            raise ValueError("Public limits must be positive integers")
+        if any(type(value) is not int or value < (0 if name in {"video_seconds", "runtime_seconds"} else 1)
+               for name, value in vars(self).items()):
+            raise ValueError("Public limits must be positive integers; video/runtime seconds may be zero (unlimited)")
 
 
 class LimitExceeded(Exception):
