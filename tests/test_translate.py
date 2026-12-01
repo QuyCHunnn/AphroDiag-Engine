@@ -121,7 +121,8 @@ def test_agy_chunks_context_isolation_cache(monkeypatch, tmp_path):
         assert '--sandbox' in args
         assert '--dangerously-skip-permissions' not in args
         directory = Path(kwargs['cwd'])
-        assert directory.is_dir() and list(directory.iterdir()) == []
+        assert directory.is_dir()
+        assert (directory / '.agents/hooks.json').is_file()
         assert directory != Path.cwd()
         assert kwargs['timeout'] == 660
         assert args[-2:] == ['--print-timeout', '600s']
@@ -482,3 +483,32 @@ def test_gemini_invalid_output_retries(monkeypatch, gemini_env, mode):
     monkeypatch.setattr('jellydub.translate.urllib.request.urlopen', urlopen)
     assert GeminiTranslator().translate_batch(['Hello']) == ['Chào']
     assert len(calls) == 2 and gemini_env == [1.25]
+
+
+def test_contextual_prompt_preserves_entities_and_domain_meaning(monkeypatch):
+    import json
+    from jellydub.translate import AgyTranslator
+    prompts = []
+    translator = AgyTranslator(model='test-context-model')
+    def request(prompt, schema):
+        prompts.append(prompt)
+        return ['Manchester United đã thủng lưới 34 bàn.']
+    monkeypatch.setattr(translator, '_request', request)
+    result = translator.translate_cues_batch([Cue(1, 0, 5, 'Manchester United have conceded 34 goals.')])
+    assert result == ['Manchester United đã thủng lưới 34 bàn.']
+    assert 'Cosmos-style' not in prompts[0]
+    assert 'proper names' in prompts[0] and 'terminology' in prompts[0]
+    assert 'negation' in prompts[0] and 'duration_seconds' in prompts[0]
+    assert json.loads(prompts[0].split('\n', 1)[1])['cues'][0]['duration_seconds'] == 5
+    assert 'spoken-context-v2' in translator.cache_id()
+
+
+@pytest.mark.parametrize('tool,decision', [('finish', 'allow'), ('read_file', 'deny'),
+                                         ('run_command', 'deny'), ('mcp', 'deny'), ('', 'deny')])
+def test_cli_translation_tool_guard(monkeypatch, capsys, tool, decision):
+    import io
+    import json
+    from jellydub.translation_guard import main
+    monkeypatch.setattr('sys.stdin', io.StringIO(json.dumps({'toolCall': {'name': tool}})))
+    main()
+    assert json.loads(capsys.readouterr().out)['decision'] == decision

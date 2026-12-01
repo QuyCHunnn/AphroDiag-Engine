@@ -276,3 +276,35 @@ def test_unlimited_attempts_ignore_previous_usage(tmp_path):
     unlimited = PublicAccess(tmp_path, replace(limits, attempts_per_hour=0))
     for _ in range(10):
         unlimited.attempt('owner', '1.2.3.4')
+
+
+def test_public_translation_uses_host_provider(public_server):
+    from jellydub.config import Config
+    base, server = public_server
+    server.manager.defaults = Config(translator='agy', translator_model='host-model')
+    boundary = 'JellyDubTranslationProvider'
+    body = (f'--{boundary}\r\nContent-Disposition: form-data; name="translator"\r\n\r\nopus-mt\r\n'
+            f'--{boundary}\r\nContent-Disposition: form-data; name="video"; filename="clip.mp4"\r\n\r\n'
+            f'video\r\n--{boundary}--\r\n').encode()
+    headers = {**auth(session(base)), 'Content-Type':f'multipart/form-data; boundary={boundary}'}
+    status, _, result = _request(base+'/api/jobs', method='POST', body=body, headers=headers)
+    assert status == 202, result
+    job = server.manager.get(json.loads(result)['job']['id'])
+    assert job.options['translator'] == 'agy'
+
+
+def test_retry_old_public_job_uses_current_translation_policy(tmp_path):
+    from jellydub.config import Config
+    manager = web.JobManager(tmp_path/'data', max_upload_bytes=1024,
+                             retention_hours=24, public_limits=PublicLimits())
+    source = tmp_path/'clip.mp4'
+    source.write_bytes(b'video')
+    job = manager.submit(source, 'clip.mp4', {'translator':'opus-mt', 'voice':'Mai Anh',
+                                            'mix':'voiceover'}, owner='a'*32)
+    manager._finish(job, 'failed', 'old failure', error='test')
+    manager.defaults = Config(translator='agy', translator_model='current-model')
+    retried = manager.retry(job.id)
+    assert retried.options['translator'] == 'agy'
+    assert retried.options['voice'] == 'Mai Anh'
+    assert retried.options['mix'] == 'voiceover'
+    manager.shutdown()

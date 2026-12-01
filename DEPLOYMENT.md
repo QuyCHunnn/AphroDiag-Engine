@@ -41,6 +41,25 @@ Thiết bị/model của phiên public lấy từ cấu hình host, người dù
 Yêu cầu GPU tường minh sẽ báo lỗi nếu không chạy được, không âm thầm đổi sang CPU.
 Đo tốc độ trên máy đích trước khi dùng; Intel iGPU không luôn nhanh hơn CPU.
 
+## Dịch theo ngữ cảnh trên backend
+
+Backend public dùng bộ dịch do người vận hành chọn trong TOML. Trình duyệt không
+được đổi provider/model. Mẫu `examples/web-contextual.toml` dùng CLI `agy` đã cài
+và đăng nhập bằng tài khoản của người vận hành; kiểm tra model bằng `agy models`
+trước khi chọn `translator_model`. Tài khoản chạy service cần truy cập được CLI
+trong PATH và có phiên đăng nhập riêng phù hợp.
+
+```bash
+uv run --no-sync jellydub web --config examples/web-contextual.toml
+```
+
+Chế độ này dịch online qua CLI, phụ thuộc kết nối và quota tài khoản; không dùng
+khóa API trong frontend. CLI chỉ được trả kết quả dịch, bị chặn đọc file/chạy tool.
+Prompt dùng ngữ cảnh hội thoại, giữ tên riêng, dịch thuật ngữ theo chủ đề và yêu cầu
+lời Việt ngắn theo thời lượng. Bản dịch cache được kiểm tra theo nguồn, provider,
+model và phiên bản prompt. Nếu bộ dịch lỗi, job báo lỗi để thử lại, không tự đổi về
+OPUS. Đây chưa phải cam kết nhận dạng hoặc dịch đúng mọi tên riêng/thuật ngữ.
+
 ## Vercel Free
 
 Deploy frontend lên Vercel; engine vẫn chạy ở backend riêng có HTTPS.

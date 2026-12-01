@@ -916,3 +916,23 @@ def test_auto_preserves_supported_audio_mode(stages,auto_transcript,monkeypatch,
     monkeypatch.setattr(p,'dub',dub)
     p.auto(video,None,config,report=lambda message:None)
     assert seen==[mode]
+
+
+def test_final_translation_cache_invalidated_when_backend_prompt_changes(stages, monkeypatch):
+    video, srt, config, events = stages
+    config.source_lang = 'en'
+    identity = ['prompt-v1']
+    calls = []
+    monkeypatch.setattr(p, 'get_translator', lambda **kw: SimpleNamespace(
+        cache_id=lambda: identity[0], close=lambda: None))
+    def translate(cues, *args, **kwargs):
+        calls.append(identity[0])
+        return cues
+    monkeypatch.setattr(p, 'translate_cues', translate)
+    work = config.cache_dir / 'same-work'
+    work.mkdir(parents=True)
+    p._translated(srt, work, config, lambda text: None)
+    p._translated(srt, work, config, lambda text: None)
+    identity[0] = 'prompt-v2'
+    p._translated(srt, work, config, lambda text: None)
+    assert calls == ['prompt-v1', 'prompt-v2']

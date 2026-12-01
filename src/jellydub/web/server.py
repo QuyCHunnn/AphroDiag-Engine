@@ -189,6 +189,15 @@ def parse_options(fields: dict[str, str], defaults=None) -> dict:
     }
 
 
+def public_job_options(options: dict, defaults) -> dict:
+    """Keep voice/mix choices while applying the operator's execution policy."""
+    return {**options, "tts": "vieneu", "translator": defaults.translator,
+            "asr_model": defaults.asr_model, "asr_device": defaults.asr_device,
+            "asr_backend": defaults.asr_backend, "device": defaults.device,
+            "tts_device": defaults.tts_device or "cpu",
+            "translate_device": defaults.translate_device or "cpu", "tts_precision": "fp32"}
+
+
 def infer_progress(message: str, stage: str, percent: int) -> tuple[str, int]:
     lowered = message.lower()
     if "transcribing" in lowered or lowered.startswith("asr ") or "cached asr" in lowered:
@@ -442,6 +451,8 @@ class JobManager:
                 raise HTTPProblem(429, "Bạn đã có video đang chờ hoặc đang xử lý. Hãy chờ hoàn tất.")
             # Preserve the input path/fingerprint so ASR and stage caches survive
             # retries. Never duplicate a multi-GB source just to retry a worker.
+            if job.owner and self.public_limits:
+                job.options = public_job_options(job.options, self.defaults)
             (job.directory / "events.jsonl").write_text("", encoding="utf-8")
             job.status = job.stage = "queued"
             job.percent = 0
@@ -721,6 +732,12 @@ class JobManager:
             tts.insert(0, "vieneu")
         if has_gemini:
             tts.append("gemini")
+        translators = ["opus-mt"]
+        if has_gemini:
+            translators.append("gemini")
+        if shutil.which("agy"):
+            translators.extend(["agy", "agy-stream"])
+        translator_ready = self.defaults.translator in translators
         voices = voice_catalog()
         ffmpeg_ready = bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
         return {
@@ -730,13 +747,14 @@ class JobManager:
             "max_upload_bytes": self.max_upload_bytes,
             "max_active_jobs": self.max_active_jobs,
             "extensions": sorted(VIDEO_EXTENSIONS),
-            "capabilities": {"tts": tts, "translators": ["opus-mt", "gemini"] if has_gemini else ["opus-mt"]},
+            "capabilities": {"tts": tts, "translators": translators},
             "voices": voices,
-            "ready": ffmpeg_ready and bool(voices) and all(importlib.util.find_spec(name) is not None
+            "ready": translator_ready and ffmpeg_ready and bool(voices) and all(importlib.util.find_spec(name) is not None
                                                           for name in ("faster_whisper", "transformers")),
             "defaults": {
                 "tts": self.defaults.tts,
                 "translator": self.defaults.translator,
+                "translator_model": self.defaults.translator_model,
                 "asr_model": self.defaults.asr_model,
                 "asr_device": self.defaults.asr_device,
                 "asr_backend": self.defaults.asr_backend,
@@ -1114,12 +1132,7 @@ class _handler(BaseHTTPRequestHandler):
                 if self.state.access and owner:
                     if options["voice"] and options["voice"] not in {voice["id"] for voice in voice_catalog()}:
                         raise HTTPProblem(400, "Giọng đọc không còn khả dụng. Hãy tải lại trang và chọn giọng khác.")
-                    # Providers, models and execution devices are controlled by the host operator.
-                    defaults = self.state.manager.defaults
-                    options.update(tts="vieneu", translator="opus-mt", asr_model=defaults.asr_model,
-                                   asr_device=defaults.asr_device, asr_backend=defaults.asr_backend,
-                                   device=defaults.device, tts_device=defaults.tts_device or "cpu",
-                                   translate_device=defaults.translate_device or "cpu", tts_precision="fp32")
+                    options = public_job_options(options, self.state.manager.defaults)
                 job = self.state.manager.submit(upload, name, options, owner=owner)
                 upload = None  # submit moved it into the job directory
                 self._json(202, {"job": self._job_data(job)})

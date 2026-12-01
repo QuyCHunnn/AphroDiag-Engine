@@ -1,0 +1,11 @@
+# Uses the operator's installed, authenticated Antigravity CLI.
+# Run `agy models` and choose a model available to that account.
+[jellydub]
+translator = "agy"
+translator_model = "gemini-4-hydrogen-medium"
+asr_model = "small"
+asr_backend = "openvino"
+asr_device = "gpu"
+tts = "vieneu"
+tts_device = "cpu"
+translate_device = "cpu"

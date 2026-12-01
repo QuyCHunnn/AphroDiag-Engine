@@ -109,22 +109,22 @@ def _translated(srt: Path, work: Path, config: Config, report: Reporter) -> Path
         report("Vietnamese subtitles: skipping translation")
         return srt
     target = work / "translated.vi.srt"
-    if not target.is_file() or not target.stat().st_size:
+    translator = get_translator(**translator_options(config, report=report))
+    try:
+        signature = cache_key("translated-srt-v2", file_digest(srt), translator.cache_id())
+        if cached_file_matches(target, signature):
+            return target
         report(f"Translating subtitles ({config.translator})…")
-        translator = get_translator(**translator_options(config, report=report))
-        try:
-            # OPUS caches independent dialogue groups. Contextual LLM backends
-            # deliberately invalidate the affected prompt batch and dependent
-            # translated history when source text changes.
-            shared = config.cache_dir / "translations"
-            lock = config.cache_dir / "translation-locks" / f"{cache_key(translator.cache_id())}.lock"
-            with cache_lock(lock):
-                cues = translate_cues(parse_srt(srt), translator, shared,
-                                      on_progress=lambda n, total: report(f"Translation {n}/{total}"),
-                                      strict_context_cache=True)
-            write_srt(cues, target)
-        finally:
-            translator.close()
+        shared = config.cache_dir / "translations"
+        lock = config.cache_dir / "translation-locks" / f"{cache_key(translator.cache_id())}.lock"
+        with cache_lock(lock):
+            cues = translate_cues(parse_srt(srt), translator, shared,
+                                  on_progress=lambda n, total: report(f"Translation {n}/{total}"),
+                                  strict_context_cache=True)
+        write_srt(cues, target)
+        record_cached_file(target, signature)
+    finally:
+        translator.close()
     return target
 
 
@@ -466,6 +466,8 @@ def auto(video: Path, srt: Path | None, config: Config, report: Reporter = print
             "subtitle_timing": "asr",
             "source_language": source_language,
             "translation": "performed",
+            "translator": run_config.translator,
+            "translator_model": run_config.translator_model,
             "semantic_translation_verified": False,
             "voice": run_config.voice,
             "mix_mode": run_config.mix,

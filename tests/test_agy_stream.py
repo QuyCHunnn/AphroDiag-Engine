@@ -86,7 +86,7 @@ def processes(monkeypatch):
 
     def popen(args, **kwargs):
         directory = Path(kwargs['cwd'])
-        assert directory.is_dir() and list(directory.iterdir()) == []
+        assert directory.is_dir() and (directory / '.agents/hooks.json').is_file()
         assert directory != Path.cwd()
         assert args[:5] == ['agy', '--input-format', 'stream-json', '--output-format', 'stream-json']
         assert '--sandbox' in args and '--disable-slash-commands' in args
