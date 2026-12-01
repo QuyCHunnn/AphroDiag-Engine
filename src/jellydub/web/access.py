@@ -17,16 +17,16 @@ class PublicLimits:
     upload_bytes: int = 100 * 1024**2
     video_seconds: int = 0
     active_per_session: int = 1
-    attempts_per_hour: int = 3
+    attempts_per_hour: int = 0
     sessions_per_hour: int = 30
     runtime_seconds: int = 0
     retention_hours: int = 24
     download_seconds: int = 900
 
     def __post_init__(self):
-        if any(type(value) is not int or value < (0 if name in {"video_seconds", "runtime_seconds"} else 1)
+        if any(type(value) is not int or value < (0 if name in {"video_seconds", "runtime_seconds", "attempts_per_hour"} else 1)
                for name, value in vars(self).items()):
-            raise ValueError("Public limits must be positive integers; video/runtime seconds may be zero (unlimited)")
+            raise ValueError("Public limits must be positive integers; video/runtime seconds and attempts per hour may be zero (unlimited)")
 
 
 class LimitExceeded(Exception):
@@ -95,6 +95,8 @@ class PublicAccess:
             db.execute("DELETE FROM events WHERE created <= ?", (now - 3600,))
 
     def attempt(self, owner: str, ip: str) -> None:
+        if self.limits.attempts_per_hour == 0:
+            return
         # Hash IP addresses at rest; also cap a client that keeps creating new sessions.
         self.consume([("session-attempt", owner, self.limits.attempts_per_hour),
                       ("ip-attempt", self._signature(ip), self.limits.attempts_per_hour)])

@@ -265,3 +265,14 @@ def test_public_devices_follow_host_config_not_browser(public_server):
     assert options['asr_device'] == 'gpu'
     assert options['tts_device'] == 'cpu'
     assert options['translate_device'] == 'cpu'
+
+
+def test_unlimited_attempts_ignore_previous_usage(tmp_path):
+    limits = PublicLimits(attempts_per_hour=1)
+    limited = PublicAccess(tmp_path, limits)
+    limited.attempt('owner', '1.2.3.4')
+    with pytest.raises(LimitExceeded):
+        limited.attempt('owner', '1.2.3.4')
+    unlimited = PublicAccess(tmp_path, replace(limits, attempts_per_hour=0))
+    for _ in range(10):
+        unlimited.attempt('owner', '1.2.3.4')

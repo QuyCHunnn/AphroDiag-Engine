@@ -106,7 +106,7 @@
     $("fileLimit").textContent = `Tối đa ${formatBytes(state.health.max_upload_bytes || 2 * 1024 ** 3)}`;
     const limits = state.health.public_limits;
     $("usageLimits").textContent = limits
-      ? `${limits.video_seconds ? `Tối đa ${Math.floor(limits.video_seconds / 60)} phút/video` : "Không giới hạn thời lượng video"} · ${limits.attempts_per_hour} lượt bắt đầu mỗi giờ · ${limits.active_per_session} video đang xử lý mỗi phiên.`
+      ? `${limits.video_seconds ? `Tối đa ${Math.floor(limits.video_seconds / 60)} phút/video` : "Không giới hạn thời lượng video"}${limits.attempts_per_hour ? ` · ${limits.attempts_per_hour} lượt bắt đầu mỗi giờ` : ""} · ${limits.active_per_session} video đang xử lý mỗi phiên.`
       : "";
     $("retentionHint").textContent = `Lịch sử riêng trên trình duyệt này. Kết quả được giữ ${state.health.retention_hours || 24} giờ; hãy lưu về máy để giữ lâu hơn.`;
     if (!state.storageAvailable) $("retentionHint").textContent += " Trình duyệt đang chặn lưu phiên: hãy giữ tab này mở và tải kết quả về máy.";

@@ -80,9 +80,9 @@ Mẫu cấu hình Linux nằm trong `deploy/`: service systemd, biến môi trư
 ## Dữ liệu
 
 Video và kết quả nằm trong thư mục data của backend; có thể đổi bằng `--data-dir`.
-Chế độ public mặc định nhận file tối đa 100 MB, không giới hạn thời lượng video; mỗi phiên có một công việc đang chờ/chạy và mỗi phiên/IP tối đa 3 lượt tạo hoặc thử lại trong 60 phút. Một worker xử lý lần lượt; không tự dừng theo thời gian xử lý. Phiên mới cũng bị giới hạn theo IP. Đây là giới hạn sử dụng, không thay thế bảo vệ lưu lượng của host.
+Chế độ public mặc định nhận file tối đa 100 MB, không giới hạn thời lượng video; mỗi phiên có một công việc đang chờ/chạy và không giới hạn lượt tạo hoặc thử lại theo giờ. Một worker xử lý lần lượt; không tự dừng theo thời gian xử lý. Phiên mới cũng bị giới hạn theo IP. Đây là giới hạn sử dụng, không thay thế bảo vệ lưu lượng của host.
 Kết quả public được giữ 24 giờ. Link tải có chữ ký hết hạn sau 15 phút; mở lại công việc để nhận link mới. Người nhận link hợp lệ có thể tải trong thời hạn đó. Cache xử lý nằm cùng công việc và được xóa khi công việc hết hạn; model dùng chung được giữ lại.
-Giá trị `0` của `JELLYDUB_PUBLIC_VIDEO_SECONDS` và `JELLYDUB_PUBLIC_RUNTIME_SECONDS` nghĩa là không giới hạn. Các biến `JELLYDUB_PUBLIC_*` trong `deploy/backend.env.example` điều chỉnh giới hạn public. Reverse proxy cần cho upload tương ứng. Giữ bền vững thư mục data, bao gồm `session-secret` và `usage.sqlite3`, qua các lần restart/deploy để không mất phiên hoặc reset quota.
+Giá trị `0` của `JELLYDUB_PUBLIC_VIDEO_SECONDS`, `JELLYDUB_PUBLIC_RUNTIME_SECONDS` và `JELLYDUB_PUBLIC_ATTEMPTS_PER_HOUR` nghĩa là không giới hạn. Các biến `JELLYDUB_PUBLIC_*` trong `deploy/backend.env.example` điều chỉnh giới hạn public. Reverse proxy cần cho upload tương ứng. Giữ bền vững thư mục data, bao gồm `session-secret` và `usage.sqlite3`, qua các lần restart/deploy để không mất phiên hoặc reset quota.
 Khi báo cáo yêu cầu xem lại, kiểm tra bản dịch/phụ đề trước khi chia sẻ.
 
 ## Kiểm tra
