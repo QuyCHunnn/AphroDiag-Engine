@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Quản trị provider · JellyDub</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="admin.css">
+  <script src="config.js" defer></script><script src="admin.js" defer></script>
+</head>
+<body>
+<header class="topbar"><a class="brand" href="./">JellyDub <span class="admin-label">Quản trị</span></a><a href="./">Về trang tạo video</a></header>
+<main>
+  <div class="hero"><h1>Cấu hình engine</h1><p>Chọn bộ nhận dạng, bộ dịch và giọng đọc dùng cho các video mới.</p></div>
+  <section class="settings-section" aria-labelledby="connection-title">
+    <div><h2 id="connection-title">Kết nối quản trị</h2><p>Người dùng trang tạo video không cần mã này. Mã quản trị chỉ được giữ trong bộ nhớ của tab.</p></div>
+    <form id="connect-form" class="settings-panel">
+      <label for="engine-url">Địa chỉ backend</label><input id="engine-url" type="url" required placeholder="URL HTTPS của backend" autocomplete="url">
+      <label for="operator-token">Mã quản trị engine</label><input id="operator-token" type="password" required autocomplete="off" spellcheck="false">
+      <div class="actions"><button class="primary" id="connect" type="submit">Kết nối</button><button class="ghost" id="disconnect" type="button" hidden>Đăng xuất</button><span id="connection-state" role="status">Chưa kết nối</span></div>
+    </form>
+  </section>
+  <p id="feedback" role="status" aria-live="polite" hidden></p>
+  <form id="settings-form" hidden>
+    <section class="settings-section" aria-labelledby="asr-title">
+      <div><h2 id="asr-title">Nhận dạng giọng nói</h2><p>Chất lượng bản dịch phụ thuộc bản chép lời. Model lớn cần nhiều RAM và thời gian hơn.</p><p>Intel GPU dùng OpenVINO. NVIDIA dùng faster-whisper / CUDA.</p></div>
+      <div class="settings-panel">
+        <div class="field-pair"><div><label for="asr-backend">Backend ASR</label><select id="asr-backend" name="asr_backend"><option value="auto">Tự chọn</option><option value="openvino">OpenVINO · Intel</option><option value="faster-whisper">faster-whisper</option></select></div><div><label for="asr-device">Thiết bị</label><select id="asr-device" name="asr_device"><option value="auto">Tự chọn</option><option value="gpu">Intel GPU</option><option value="cuda">NVIDIA CUDA</option><option value="cpu">CPU</option></select></div></div>
+        <label for="asr-model">Model hoặc đường dẫn model trên backend</label><input id="asr-model" name="asr_model" required list="asr-models" spellcheck="false"><datalist id="asr-models"><option value="large-v3-turbo"><option value="large-v3"><option value="medium"><option value="small"></datalist>
+        <label for="asr-beam">Beam size</label><input id="asr-beam" name="asr_beam_size" type="number" min="1" max="20" required>
+        <label for="asr-prompt">Từ vựng gợi ý <span class="optional">· không bắt buộc</span></label><textarea id="asr-prompt" name="asr_initial_prompt" rows="3" maxlength="4000" placeholder="Tên người, tên đội, thuật ngữ xuất hiện trong video…"></textarea><p class="help">Chỉ gợi ý từ vựng cho ASR, không tự thay tên hoặc đoán nội dung nghe không rõ.</p>
+      </div>
+    </section>
+    <section class="settings-section" aria-labelledby="translation-title">
+      <div><h2 id="translation-title">Provider dịch thuật</h2><p>Giữ tên riêng, dịch thuật ngữ theo ngữ cảnh. Không tự chuyển sang provider khác khi gặp lỗi.</p><p>Agent API công ty có thể cấu hình khi hỗ trợ chuẩn OpenAI-compatible. Giao thức riêng cần tài liệu API.</p></div>
+      <div class="settings-panel">
+        <label for="translator">Provider</label><select id="translator" name="translator"><option value="agy">AGY CLI · tài khoản trên backend</option><option value="agy-stream">AGY CLI · stream</option><option value="gemini">Gemini API</option><option value="openai-compatible">OpenAI-compatible / Agent API</option><option value="opus-mt">OPUS-MT · model local</option></select>
+        <label for="translator-model">Model</label><input id="translator-model" name="translator_model" spellcheck="false" placeholder="Tên model do provider cung cấp"><p class="help" id="model-help">Để trống sẽ dùng model mặc định của engine.</p>
+        <div id="agent-fields" hidden><label for="provider-url">API base URL</label><input id="provider-url" name="translator_base_url" type="url" placeholder="API base URL do công ty cung cấp" spellcheck="false"><p class="help">Engine gọi POST /chat/completions tại URL này, xác thực bằng Bearer API key.</p><label for="agent-key">API key mới</label><input id="agent-key" type="password" autocomplete="new-password" spellcheck="false"><p class="help" id="agent-key-status"></p><label class="check"><input id="clear-agent-key" type="checkbox"> Xóa khóa Agent API đã lưu</label></div>
+        <label for="translate-device">Thiết bị dịch local</label><select id="translate-device" name="translate_device"><option value="cpu">CPU</option><option value="auto">Tự chọn</option><option value="cuda">NVIDIA CUDA</option></select><p class="help">Chỉ áp dụng cho OPUS-MT. Provider API xử lý trên hạ tầng của provider.</p>
+      </div>
+    </section>
+    <section class="settings-section" aria-labelledby="tts-title">
+      <div><h2 id="tts-title">Tổng hợp giọng đọc</h2><p>Engine xử lý chỉ dẫn giọng đọc. Người dùng chọn giọng nam/nữ trên trang tạo video.</p></div>
+      <div class="settings-panel"><label for="tts">Provider TTS</label><select id="tts" name="tts"><option value="vieneu">VieNeu · local</option><option value="edge">Edge TTS · online</option><option value="gemini">Gemini TTS · API</option></select><label for="tts-model">Model TTS <span class="optional">· không bắt buộc</span></label><input id="tts-model" name="tts_model" spellcheck="false"><label for="tts-device">Thiết bị TTS local</label><select id="tts-device" name="tts_device"><option value="cpu">CPU</option><option value="auto">Tự chọn</option><option value="cuda">NVIDIA CUDA</option></select><p class="help">VieNeu hiện không hỗ trợ Intel GPU qua cấu hình này.</p></div>
+    </section>
+    <section class="settings-section" aria-labelledby="keys-title">
+      <div><h2 id="keys-title">Khóa Gemini</h2><p>Dùng chung cho dịch thuật và Gemini TTS. Khóa lưu tại backend, không gửi lại cho trình duyệt.</p></div>
+      <div class="settings-panel"><label for="gemini-key">API key mới</label><input id="gemini-key" type="password" autocomplete="new-password" spellcheck="false"><p class="help" id="gemini-key-status"></p><label class="check"><input id="clear-gemini-key" type="checkbox"> Xóa khóa Gemini đã lưu</label><p class="help">Để trống ô khóa nếu muốn giữ khóa hiện tại.</p></div>
+    </section>
+    <div class="save-bar"><p id="save-state">Cấu hình đã lưu. Video đang chạy giữ cấu hình cũ.</p><div class="actions"><button class="ghost" id="test-provider" type="button">Thử bộ dịch đã lưu</button><button class="primary" id="save-settings" type="submit">Lưu cấu hình</button></div></div>
+    <p class="help">Phép thử gửi một câu mẫu tới provider và có thể sử dụng hạn mức API. Phép thử không xác nhận chất lượng ASR/TTS; cần chạy video để kiểm chứng.</p>
+  </form>
+</main>
+</body>
+</html>

@@ -13,7 +13,7 @@ pytestmark = pytest.mark.skipif(not shutil.which('node'), reason='Node required 
 @pytest.fixture
 def frontend(tmp_path):
     source = Path(__file__).resolve().parents[1] / 'web'
-    for name in ('build.mjs', 'index.html', 'app.js', 'styles.css', 'favicon.svg'):
+    for name in ('build.mjs', 'index.html', 'app.js', 'styles.css', 'favicon.svg', 'admin.html', 'admin.js', 'admin.css'):
         shutil.copy2(source / name, tmp_path / name)
     return tmp_path
 
@@ -27,7 +27,7 @@ def test_vercel_build_contains_only_public_assets(frontend):
     result = build(frontend, 'https://api.jellydub.invalid/')
     assert result.returncode == 0, result.stderr
     output = frontend / 'dist'
-    assert {p.name for p in output.iterdir()} == {'index.html', 'app.js', 'styles.css', 'favicon.svg', 'config.js'}
+    assert {p.name for p in output.iterdir()} == {'index.html', 'app.js', 'styles.css', 'favicon.svg', 'config.js', 'admin.html', 'admin.js', 'admin.css'}
     assert 'https://api.jellydub.invalid' in (output / 'config.js').read_text()
     assert (output / 'app.js').read_bytes() == (frontend / 'app.js').read_bytes()
 

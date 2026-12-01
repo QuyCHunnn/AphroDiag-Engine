@@ -3,7 +3,8 @@
 [jellydub]
 translator = "agy"
 translator_model = "gemini-4-hydrogen-medium"
-asr_model = "small"
+# Quality-oriented ASR; use small on a resource-constrained host.
+asr_model = "large-v3-turbo"
 asr_backend = "openvino"
 asr_device = "gpu"
 tts = "vieneu"

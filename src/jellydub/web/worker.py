@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 import math
 import os
 from pathlib import Path
@@ -90,6 +91,9 @@ def run(request_path: Path) -> int:
             model_cache_dir=Path(request["model_cache_dir"]) if request.get("model_cache_dir") else None,
             **options,
         )
+        # CLI None means "no override"; persisted admin settings can explicitly clear a model/URL.
+        settings = replace(settings, **{key: value for key, value in options.items() if value is None})
+        settings.validate()
         outputs = pipeline.auto(video, None, settings, report=report)
         emit({
             "type": "result",

@@ -13,7 +13,7 @@ if (apiUrl) {
 }
 const output = path.join(root, "dist");
 await mkdir(output, { recursive: true });
-for (const name of ["index.html", "app.js", "styles.css", "favicon.svg"]) {
+for (const name of ["index.html", "app.js", "styles.css", "favicon.svg", "admin.html", "admin.js", "admin.css"]) {
   await copyFile(path.join(root, name), path.join(output, name));
 }
 await writeFile(path.join(output, "config.js"),

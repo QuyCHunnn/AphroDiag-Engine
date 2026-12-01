@@ -61,8 +61,10 @@ def _work_dir(video: Path, srt: Path, config: Config) -> Path:
     if cache_settings["tts_precision"] == "fp32":
         cache_settings.pop("tts_precision")
     for option in ("tts_workers", "tts_blas_threads", "tts_cpu_threads", "pipeline_mode", "cache_dir", "subs", "download", "search_online", "providers",
-                   "subtitle_credentials_env", "asr_model", "asr_device", "audio", "out_dir", "mkv", "mp4", "subtitle_font", "asr_backend", "asr_beam_size"):
+                   "subtitle_credentials_env", "asr_model", "asr_device", "audio", "out_dir", "mkv", "mp4", "subtitle_font", "asr_backend", "asr_beam_size", "asr_initial_prompt"):
         cache_settings.pop(option, None)
+    if config.translator != "openai-compatible":
+        cache_settings.pop("translator_base_url", None)
     key = cache_key(_fingerprint(video), srt.read_bytes().hex(), cache_settings, refs)
     work = config.cache_dir / f"{video.stem}-{key}"
     work.mkdir(parents=True, exist_ok=True)
@@ -187,7 +189,8 @@ def translator_options(config: Config, report: Reporter | None = None) -> dict:
         device, reason = resolve_device("Translation", device)
         if report:
             report(f"Translation device={device}" + (f" ({reason})" if reason else ""))
-    return {"name": config.translator, "model": config.translator_model, "device": device}
+    return {"name": config.translator, "model": config.translator_model, "device": device,
+            **({"base_url": config.translator_base_url} if config.translator == "openai-compatible" else {})}
 
 
 def tts_options(config: Config, report: Reporter | None = None) -> dict:
@@ -510,7 +513,7 @@ def _asr_subtitle(video: Path, config: Config, report: Reporter, *, on_region=No
         from .asr_native import runtime_signature
         native_signature = [runtime_signature(config.asr_python)]
     key = cache_key("asr-v5-video-bounds", _fingerprint(video), config.asr_model, config.source_lang,
-                    config.asr_backend, config.asr_device, config.asr_beam_size, *native_signature)
+                    config.asr_backend, config.asr_device, config.asr_beam_size, config.asr_initial_prompt, *native_signature)
     folder = config.cache_dir / "transcriptions"
     subtitle = folder / f"{video.stem}-{key}.srt"
     metadata = folder / f"{video.stem}-{key}.json"
@@ -533,6 +536,7 @@ def _asr_subtitle(video: Path, config: Config, report: Reporter, *, on_region=No
         device=config.asr_device,
         backend=config.asr_backend,
         beam_size=config.asr_beam_size,
+        **({"initial_prompt": config.asr_initial_prompt} if config.asr_initial_prompt else {}),
         report=report, details=execution,
         cache_dir=(config.model_cache_dir or config.cache_dir) / "asr-models",
         language=None if config.source_lang == "auto" else config.source_lang,

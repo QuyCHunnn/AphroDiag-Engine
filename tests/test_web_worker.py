@@ -98,3 +98,20 @@ def test_public_worker_preserves_host_gpu_selection(tmp_path, monkeypatch):
     assert worker.run(request) == 0
     assert configs[0].asr_backend == 'openvino'
     assert configs[0].asr_device == 'gpu'
+
+
+def test_worker_can_clear_admin_model_from_toml(tmp_path, monkeypatch):
+    request=_request(tmp_path)
+    config=tmp_path/'config.toml'
+    config.write_text('[jellydub]\ntranslator="agy"\ntranslator_model="old-model"\n')
+    data=json.loads(request.read_text())
+    data['config']=str(config)
+    data['options']['translator_model']=None
+    data['options']['asr_initial_prompt']='Dalot, Maguire'
+    request.write_text(json.dumps(data))
+    def auto(video, srt, settings, report):
+        assert settings.translator_model is None
+        assert settings.asr_initial_prompt=='Dalot, Maguire'
+        return {}
+    monkeypatch.setattr(worker.pipeline,'auto',auto)
+    assert worker.run(request)==0

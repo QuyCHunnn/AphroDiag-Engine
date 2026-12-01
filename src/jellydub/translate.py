@@ -488,7 +488,69 @@ def _retry_after_seconds(value: str | None) -> float:
             return 0
 
 
-def get_translator(name: str = "opus-mt", model: str | None = None, device: str = "auto") -> Translator:
+def validate_provider_url(url: str) -> str:
+    from urllib.parse import urlsplit
+    if not isinstance(url, str):
+        raise JellyDubError("Provider URL must be a string")
+    try:
+        parts = urlsplit(url)
+        _ = parts.port  # Validate malformed ports before using urllib.
+    except ValueError:
+        raise JellyDubError("Invalid provider URL") from None
+    local = parts.hostname in {"localhost", "127.0.0.1", "::1"}
+    if (not parts.hostname or parts.username is not None or parts.password is not None
+            or parts.query or parts.fragment or (parts.scheme != "https" and not (parts.scheme == "http" and local))):
+        raise JellyDubError("Provider URL requires HTTPS (HTTP only for localhost), without credentials, query or fragment")
+    return url.rstrip("/")
+
+
+class OpenAICompatibleTranslator(_ChunkedTranslator):
+    """Explicit chat/completions adapter; company-specific protocols need their own adapter."""
+    backend = "openai-compatible"
+
+    def __init__(self, model: str, base_url: str):
+        if not isinstance(model, str) or not model.strip() or len(model) > 200:
+            raise JellyDubError("A provider model id is required")
+        super().__init__(model)
+        self.base_url = validate_provider_url(base_url)
+
+    def cache_id(self):
+        return f"{super().cache_id()}:{self.base_url}"
+
+    def _request(self, prompt: str, schema: dict) -> list[str]:
+        key = os.environ.get("JELLYDUB_AGENT_API_KEY")
+        if not key:
+            raise JellyDubError("Missing JELLYDUB_AGENT_API_KEY")
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                return None
+        body = {"model": self.model_name, "messages": [{"role": "user", "content": prompt}],
+                "response_format": {"type": "json_object"}}
+        request = urllib.request.Request(self.base_url + "/chat/completions",
+                                         data=json.dumps(body).encode(), method="POST",
+                                         headers={"Content-Type": "application/json", "Authorization": "Bearer " + key})
+        try:
+            with urllib.request.build_opener(NoRedirect).open(request, timeout=120) as response:
+                raw = response.read(1024 * 1024 + 1)
+            if len(raw) > 1024 * 1024:
+                raise ValueError()
+            payload = json.loads(raw)
+            message = payload["choices"][0]
+            if message.get("finish_reason") not in {None, "stop"}:
+                raise ValueError()
+            return json.loads(message["message"]["content"])["lines"]
+        except urllib.error.HTTPError as exc:
+            status = exc.code
+            exc.close()
+            raise JellyDubError(f"Provider rejected request (HTTP {status}); check URL, model and API access") from None
+        except (OSError, ValueError, KeyError, IndexError, TypeError):
+            raise JellyDubError("Provider returned an invalid response or could not be reached") from None
+
+
+def get_translator(name: str = "opus-mt", model: str | None = None, device: str = "auto",
+                   base_url: str | None = None) -> Translator:
+    if name == "openai-compatible":
+        return OpenAICompatibleTranslator(model or "", base_url or "")
     if name == "opus-mt":
         return OpusMTTranslator(model or DEFAULT_MODEL, device)
     if name == "agy":

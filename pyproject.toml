@@ -38,6 +38,9 @@ packages = ["src/jellydub"]
 "web/styles.css" = "jellydub/web/static/styles.css"
 "web/app.js" = "jellydub/web/static/app.js"
 "web/config.js" = "jellydub/web/static/config.js"
+"web/admin.html" = "jellydub/web/static/admin.html"
+"web/admin.js" = "jellydub/web/static/admin.js"
+"web/admin.css" = "jellydub/web/static/admin.css"
 "web/favicon.svg" = "jellydub/web/static/favicon.svg"
 
 [tool.pytest.ini_options]

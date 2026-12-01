@@ -19,6 +19,8 @@ class Config:
     asr_python: str | None = None
     pipeline_mode: str = "sequential"
     asr_beam_size: int = 5
+    asr_initial_prompt: str = ""
+    translator_base_url: str | None = None
     tts: str = "vieneu"
     tts_model: str | None = None
     voxcpm2_binary: str | None = None
@@ -65,7 +67,7 @@ class Config:
                              ("speech_direction", {"local", "gemini", "off"}),
                              ("tts_precision", {"fp32", "int8"}),
                              ("mix", {"dub-only", "voiceover", "replace"}),
-                             ("translator", {"opus-mt", "agy", "agy-stream", "gemini"}),
+                             ("translator", {"opus-mt", "agy", "agy-stream", "gemini", "openai-compatible"}),
                              ("subs", {"auto", "local", "download", "translate"})):
             if getattr(self, key) not in choices:
                 raise JellyDubError(f"Invalid {key}: {getattr(self, key)!r}; choose {', '.join(sorted(choices))}")
@@ -102,6 +104,13 @@ class Config:
             raise JellyDubError("asr_python must be a nonempty interpreter path")
         if type(self.asr_beam_size) is not int or self.asr_beam_size < 1:
             raise JellyDubError("asr_beam_size must be a positive integer")
+        if not isinstance(self.asr_initial_prompt, str) or len(self.asr_initial_prompt) > 4000:
+            raise JellyDubError("asr_initial_prompt must be a string of at most 4000 characters")
+        if self.asr_initial_prompt and self.asr_backend == "genai":
+            raise JellyDubError("ASR vocabulary hints require openvino or faster-whisper")
+        if self.translator_base_url is not None:
+            from .translate import validate_provider_url
+            validate_provider_url(self.translator_base_url)
         if self.translator_model is not None and (
                 not isinstance(self.translator_model, str) or not self.translator_model.strip()):
             raise JellyDubError("translator_model must be a nonempty string")

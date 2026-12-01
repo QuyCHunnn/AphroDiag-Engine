@@ -16,7 +16,7 @@ def _cuda_available() -> bool:
         return False
 
 
-def _faster_whisper(video, *, model_name, device, cache_dir, language, beam_size, on_region=None):
+def _faster_whisper(video, *, model_name, device, cache_dir, language, beam_size, on_region=None, initial_prompt=""):
     try:
         from faster_whisper import WhisperModel
     except ImportError as exc:
@@ -25,7 +25,8 @@ def _faster_whisper(video, *, model_name, device, cache_dir, language, beam_size
                          compute_type="float16" if device == "cuda" else "int8",
                          download_root=str(cache_dir))
     try:
-        segments, info = model.transcribe(str(video), language=language, beam_size=beam_size, vad_filter=True)
+        segments, info = model.transcribe(str(video), language=language, beam_size=beam_size, vad_filter=True,
+                                          **({"initial_prompt": initial_prompt} if initial_prompt else {}))
         cues = []
         for segment in segments:
             text = segment.text.strip()
@@ -42,7 +43,7 @@ def _faster_whisper(video, *, model_name, device, cache_dir, language, beam_size
 def transcribe_video(video: Path, *, model_name: str, device: str, cache_dir: Path,
                      language: str | None = None, backend: str = "auto", beam_size: int = 5,
                      report: Callable[[str], None] = print, details: dict | None = None,
-                     python_executable: str | None = None, on_region=None) -> tuple[list[Cue], str]:
+                     python_executable: str | None = None, on_region=None, initial_prompt: str = "") -> tuple[list[Cue], str]:
     from . import asr_openvino
     if backend not in {"auto", "faster-whisper", "openvino", "genai"}:
         raise JellyDubError(f"Unknown ASR backend: {backend}")
@@ -79,9 +80,11 @@ def transcribe_video(video: Path, *, model_name: str, device: str, cache_dir: Pa
             return asr_openvino.transcribe(audio, model_name=model_name, device=target.upper(),
                                           cache_dir=cache_dir, language=language, beam_size=beam_size,
                                           report=report, details=execution,
+                                          **({"initial_prompt": initial_prompt} if initial_prompt else {}),
                                           **({"on_region": on_region} if on_region is not None else {}))
         return _faster_whisper(video, model_name=model_name, device=target, cache_dir=cache_dir,
                                language=language, beam_size=beam_size,
+                               **({"initial_prompt": initial_prompt} if initial_prompt else {}),
                                **({"on_region": on_region} if on_region is not None else {}))
     failure = None
     try:

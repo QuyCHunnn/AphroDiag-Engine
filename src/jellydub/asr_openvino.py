@@ -101,7 +101,7 @@ def _quiet_backend_logs():
 
 def transcribe(audio, *, model_name: str, device: str, cache_dir: Path,
                language: str | None, beam_size: int, report: Callable[[str], None],
-               details: dict, on_region=None) -> tuple[list[Cue], str]:
+               details: dict, on_region=None, initial_prompt: str = "") -> tuple[list[Cue], str]:
     try:
         from optimum.intel.openvino import OVModelForSpeechSeq2Seq
         from transformers import AutoProcessor, pipeline
@@ -150,6 +150,10 @@ def transcribe(audio, *, model_name: str, device: str, cache_dir: Path,
         details["generation"] = {"num_beams": beam_size, "language": language, "task": "transcribe"}
         region_cache = RegionCache(cache_dir, model_signature(path), device=device,
                                    language=language, beam_size=beam_size)
+        if initial_prompt:
+            region_cache.settings["initial_prompt"] = initial_prompt
+        prompt_kwargs = ({"prompt_ids": processor.get_prompt_ids(initial_prompt, return_tensors="pt")}
+                         if initial_prompt else {})
         details["region_cache_hits"] = 0
         cues = []
         regions = _context_regions(speech, len(audio))
@@ -167,7 +171,7 @@ def transcribe(audio, *, model_name: str, device: str, cache_dir: Path,
                 result = region_cache.read(checkpoint)
                 if result is None:
                     result = recognizer(audio[start:end], return_timestamps=True,
-                                        generate_kwargs={"no_repeat_ngram_size": 4,
+                                        generate_kwargs={**prompt_kwargs, "no_repeat_ngram_size": 4,
                                                          "max_new_tokens": token_budget})
                 else:
                     details["region_cache_hits"] += 1

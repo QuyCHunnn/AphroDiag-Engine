@@ -60,6 +60,46 @@ lời Việt ngắn theo thời lượng. Bản dịch cache được kiểm tra
 model và phiên bản prompt. Nếu bộ dịch lỗi, job báo lỗi để thử lại, không tự đổi về
 OPUS. Đây chưa phải cam kết nhận dạng hoặc dịch đúng mọi tên riêng/thuật ngữ.
 
+## Trang quản trị provider
+
+Mở `/admin` trên frontend Vercel hoặc `http://127.0.0.1:8770/admin` khi chạy local.
+Nhập URL backend và mã quản trị **JELLYDUB_API_KEY của backend**. Trang quản trị
+không dùng token phiên public; người upload video vẫn không cần đăng nhập.
+Nếu chạy local chưa đặt `JELLYDUB_API_KEY`, cần đặt biến này rồi khởi động lại backend
+để bật API quản trị. Không đặt mã quản trị trong `web/config.js` hoặc biến frontend Vercel.
+
+Trang này cho phép cấu hình ASR (backend, model, thiết bị, beam size, từ vựng gợi ý),
+provider dịch/model/API base URL, provider TTS/model/thiết bị, khóa Gemini và Agent API.
+**Lưu cấu hình** áp dụng cho video mới; lượt thử lại dùng cấu hình mới. Job đã xếp hàng
+hoặc đang chạy giữ cấu hình và khóa đã nhận khi tạo job. Model ASR/URL bị đổi sẽ dùng
+cache khác. Chọn GPU tường minh không có fallback CPU tự động.
+
+Với Agent API chọn **OpenAI-compatible**, nhập model và API base URL, ví dụ URL kết thúc
+bằng `/v1` nếu provider yêu cầu. Adapter gửi `POST <base URL>/chat/completions`, Bearer API
+key, `messages` và `response_format: {"type":"json_object"}`; response cần
+`choices[0].message.content` chứa JSON `{"lines":[...]}`. Chỉ hỗ trợ HTTPS, ngoại trừ HTTP
+localhost để kiểm thử. Không đi theo redirect mang khóa sang endpoint khác.
+API công ty chưa có tài liệu nên chưa xác nhận tương thích; giao thức khác cần adapter riêng.
+
+Khóa nhập mới lưu trong `<data-dir>/provider-settings.json` với quyền 0600 trên Linux,
+được truyền qua môi trường riêng của worker; không đưa vào request job, log hoặc Git.
+Máy Windows cần giới hạn ACL thư mục data cho tài khoản chạy backend. Mã quản trị chỉ giữ
+trong bộ nhớ tab. Để trống ô khóa để giữ khóa cũ; chọn **Xóa khóa** để bỏ khóa, kể cả khóa
+Gemini được thừa kế từ biến môi trường. File settings được ưu tiên hơn TOML cho các trường
+đã lưu. Xóa file này khi backend đã dừng để quay về cấu hình TOML/biến môi trường.
+
+**Thử bộ dịch đã lưu** gửi một câu mẫu thật qua adapter đang dùng; thao tác có thể dùng quota
+provider. OPUS-MT chạy local nên kiểm tra bằng một video thay vì phép thử API. Phép thử
+provider không chứng nhận ASR/TTS hay chất lượng bản dịch cả video.
+
+### ASR chất lượng cao trên Intel
+
+Có thể chọn `OpenVINO`, `Intel GPU`, model `large-v3-turbo`. Backend tải model
+`OpenVINO/whisper-large-v3-turbo-int8-ov` khi cần. Cần cài extra `intel`, driver Intel/WSL
+và đủ RAM; model lớn chậm hơn `small` trên một số máy. Báo cáo job ghi thiết bị thực thi
+encoder/decoder. Từ vựng gợi ý chỉ giúp nhận dạng tên riêng/thuật ngữ đã biết; không phải
+quy tắc tự sửa tên. Cần đối chiếu lời thoại nghe không rõ trước khi dùng kết quả chính thức.
+
 ## Vercel Free
 
 Deploy frontend lên Vercel; engine vẫn chạy ở backend riêng có HTTPS.

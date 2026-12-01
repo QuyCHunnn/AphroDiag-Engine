@@ -74,3 +74,17 @@ def test_transcribe_video_reports_missing_optional_dependency(monkeypatch, tmp_p
     with pytest.raises(JellyDubError, match='uv sync --extra asr'):
         transcribe_video(tmp_path / 'movie.mp4', model_name='small', device='cpu', backend='faster-whisper',
                          cache_dir=tmp_path / 'models')
+
+
+def test_vocabulary_hint_reaches_whisper(monkeypatch, tmp_path):
+    calls = {}
+    class Model:
+        def __init__(self, *args, **kwargs): pass
+        def transcribe(self, video, **kwargs):
+            calls.update(kwargs)
+            return iter([SimpleNamespace(start=0, end=1, text='Dalot')]), SimpleNamespace(language='en')
+    module = ModuleType('faster_whisper'); module.WhisperModel = Model
+    monkeypatch.setitem(sys.modules, 'faster_whisper', module)
+    transcribe_video(tmp_path/'video.mp4', model_name='small', device='cpu', backend='faster-whisper',
+                     cache_dir=tmp_path, initial_prompt='Dalot, Maguire, Martinez, Shaw')
+    assert calls['initial_prompt'] == 'Dalot, Maguire, Martinez, Shaw'

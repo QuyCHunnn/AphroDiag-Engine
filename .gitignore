@@ -48,3 +48,6 @@ tests/e2e/_out/
 !/scripts/setup_engine.py
 !/scripts/summarize_pipeline_trace.py
 !/scripts/trace_pipeline_job.py
+
+# Local interface review artifacts
+/.taste-skill/

@@ -30,6 +30,7 @@ from ..config import load_config
 from ..models import JellyDubError
 from .access import LimitExceeded, PublicAccess, PublicLimits
 from .voices import voice_catalog
+from .settings import ProviderSettings, FIELDS
 
 LOG = logging.getLogger(__name__)
 VIDEO_EXTENSIONS = {".mp4", ".mkv", ".mov", ".webm", ".avi", ".m4v"}
@@ -191,7 +192,8 @@ def parse_options(fields: dict[str, str], defaults=None) -> dict:
 
 def public_job_options(options: dict, defaults) -> dict:
     """Keep voice/mix choices while applying the operator's execution policy."""
-    return {**options, "tts": "vieneu", "translator": defaults.translator,
+    return {**options, **{name: getattr(defaults, name) for name in FIELDS},
+            "tts": defaults.tts, "translator": defaults.translator,
             "asr_model": defaults.asr_model, "asr_device": defaults.asr_device,
             "asr_backend": defaults.asr_backend, "device": defaults.device,
             "tts_device": defaults.tts_device or "cpu",
@@ -239,6 +241,7 @@ class Job:
     cancel_requested: bool = False
     process: subprocess.Popen | None = field(default=None, repr=False)
     owner: str | None = None
+    secret_environment: dict | None = field(default=None, repr=False)
 
     def public(self) -> dict:
         outputs = [{key: value for key, value in output.items() if key not in {"path", "token"}}
@@ -277,7 +280,9 @@ class JobManager:
         self.retention_seconds = retention_hours * 3600
         self.public_limits = public_limits
         self.config_path = config_path.resolve() if config_path else None
-        self.defaults = load_config(self.config_path)
+        self.provider_settings = ProviderSettings(self.data_dir / "provider-settings.json", load_config(self.config_path))
+        self.defaults = self.provider_settings.config()
+        self.provider_probe_lock = threading.Lock()
         cache_override = os.environ.get("JELLYDUB_CACHE_DIR")
         self.cache_dir = Path(cache_override).expanduser().resolve() if cache_override else self.defaults.cache_dir.resolve()
         self.jobs: dict[str, Job] = {}
@@ -411,7 +416,10 @@ class JobManager:
             raise HTTPProblem(400, "Định dạng video không được hỗ trợ")
         video = directory / (safe_stem(original_name) + suffix)
         shutil.move(upload, video)
-        job = Job(job_id, directory, original_name, options, time.time(), owner=owner)
+        with self.provider_settings.lock:
+            options = public_job_options(options, self.defaults)
+            job = Job(job_id, directory, original_name, options, time.time(), owner=owner,
+                      secret_environment=self.provider_settings.environment())
         (directory / "request.json").write_text(json.dumps({
             "video": str(video), "options": options, "created_at": job.created_at, "owner": owner,
         }), encoding="utf-8")
@@ -451,8 +459,11 @@ class JobManager:
                 raise HTTPProblem(429, "Bạn đã có video đang chờ hoặc đang xử lý. Hãy chờ hoàn tất.")
             # Preserve the input path/fingerprint so ASR and stage caches survive
             # retries. Never duplicate a multi-GB source just to retry a worker.
-            if job.owner and self.public_limits:
+            with self.provider_settings.lock:
+                if job.options.get("tts") != self.defaults.tts:
+                    job.options["voice"] = None
                 job.options = public_job_options(job.options, self.defaults)
+                job.secret_environment = self.provider_settings.environment()
             (job.directory / "events.jsonl").write_text("", encoding="utf-8")
             job.status = job.stage = "queued"
             job.percent = 0
@@ -537,7 +548,7 @@ class JobManager:
                 kwargs = {"start_new_session": os.name != "nt"}
                 if os.name == "nt":
                     kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
-                env = {**os.environ, "JELLYDUB_PARENT_PID": str(os.getpid())}
+                env = {**os.environ, **(job.secret_environment if job.secret_environment is not None else self.provider_settings.environment()), "JELLYDUB_PARENT_PID": str(os.getpid())}
                 process = subprocess.Popen(command, stdout=log, stderr=log, env=env, **kwargs)
                 with self.lock:
                     job.process = process
@@ -725,8 +736,18 @@ class JobManager:
                 with self.lock:
                     self.jobs.pop(job.id, None)
 
+    def voices(self):
+        if self.defaults.tts == "edge":
+            return [{"id": "vi-VN-NamMinhNeural", "name": "Nam Minh", "gender": "male", "description": "Edge TTS"},
+                    {"id": "vi-VN-HoaiMyNeural", "name": "Hoài My", "gender": "female", "description": "Edge TTS"}]
+        if self.defaults.tts == "gemini":
+            return [{"id": "Charon", "name": "Charon", "gender": "male", "description": "Gemini TTS"},
+                    {"id": "Kore", "name": "Kore", "gender": "female", "description": "Gemini TTS"}]
+        return voice_catalog()
+
     def health(self) -> dict:
-        has_gemini = bool(os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"))
+        provider_env = {**os.environ, **self.provider_settings.environment()}
+        has_gemini = bool(provider_env.get("GEMINI_API_KEY") or provider_env.get("GOOGLE_API_KEY"))
         tts = ["edge"]
         if importlib.util.find_spec("vieneu") is not None:
             tts.insert(0, "vieneu")
@@ -737,8 +758,10 @@ class JobManager:
             translators.append("gemini")
         if shutil.which("agy"):
             translators.extend(["agy", "agy-stream"])
+        if provider_env.get("JELLYDUB_AGENT_API_KEY") and self.defaults.translator_base_url:
+            translators.append("openai-compatible")
         translator_ready = self.defaults.translator in translators
-        voices = voice_catalog()
+        voices = self.voices()
         ffmpeg_ready = bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
         return {
             "name": "JellyDub",
@@ -749,7 +772,7 @@ class JobManager:
             "extensions": sorted(VIDEO_EXTENSIONS),
             "capabilities": {"tts": tts, "translators": translators},
             "voices": voices,
-            "ready": translator_ready and ffmpeg_ready and bool(voices) and all(importlib.util.find_spec(name) is not None
+            "ready": self.defaults.tts in tts and translator_ready and ffmpeg_ready and bool(voices) and all(importlib.util.find_spec(name) is not None
                                                           for name in ("faster_whisper", "transformers")),
             "defaults": {
                 "tts": self.defaults.tts,
@@ -1034,6 +1057,76 @@ class _handler(BaseHTTPRequestHandler):
         parts = [part for part in parsed.path.split("/") if part]
         return parsed.path, parts
 
+    def _admin_authorized(self):
+        if not self.state.api_key:
+            raise HTTPProblem(503, "Configure JELLYDUB_API_KEY on the backend before using administration")
+        if not self._authorized():
+            raise HTTPProblem(401, "Operator token required")
+
+    def _admin_post(self, path):
+        self._admin_authorized()
+        if path not in {"/api/admin/providers", "/api/admin/providers/test"}:
+            raise HTTPProblem(404, "Unknown admin API")
+        lengths = self.headers.get_all("Content-Length", [])
+        if (len(lengths) != 1 or not lengths[0].isdigit() or self.headers.get("Transfer-Encoding")
+                or not 0 < int(lengths[0]) <= 65536):
+            raise HTTPProblem(400, "JSON body requires Content-Length between 1 and 65536")
+        if self.headers.get_content_type() != "application/json":
+            raise HTTPProblem(415, "Use application/json")
+        try:
+            payload = json.loads(self.rfile.read(int(lengths[0])))
+        except (ValueError, UnicodeError):
+            raise HTTPProblem(400, "Invalid JSON") from None
+        manager = self.state.manager
+        if path.endswith("/test"):
+            if payload != {}:
+                raise HTTPProblem(400, "Save configuration before testing; send an empty object")
+            if not manager.provider_probe_lock.acquire(blocking=False):
+                raise HTTPProblem(409, "A provider test is already running")
+            try:
+                with manager.provider_settings.lock:
+                    config = manager.provider_settings.public()["settings"]
+                    probe_env = {**os.environ, **manager.provider_settings.environment()}
+                # Avoid loading an offline translation model beside an active ASR/TTS job.
+                if config["translator"] == "opus-mt":
+                    raise HTTPProblem(400, "OPUS-MT is local; validate it by processing a video")
+                process = subprocess.Popen([sys.executable, "-m", "jellydub.web.provider_probe"],
+                                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                           text=True, env=probe_env, start_new_session=os.name != "nt")
+                try:
+                    stdout, _ = process.communicate(json.dumps(config), timeout=180)
+                except subprocess.TimeoutExpired:
+                    if os.name == "nt":
+                        subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                                       capture_output=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW)
+                    else:
+                        import signal
+                        try:
+                            os.killpg(process.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                    process.communicate()
+                    raise
+                try:
+                    data = json.loads(stdout)
+                except ValueError:
+                    raise HTTPProblem(502, "Provider test failed; check the provider configuration") from None
+                if process.returncode or not data.get("ok"):
+                    raise HTTPProblem(502, data.get("error", "Provider test failed"))
+                self._json(200, data)
+            except subprocess.TimeoutExpired:
+                raise HTTPProblem(504, "Provider test timed out") from None
+            finally:
+                manager.provider_probe_lock.release()
+            return
+        try:
+            with manager.provider_settings.lock:
+                saved = manager.provider_settings.save(payload)
+                manager.defaults = manager.provider_settings.config()
+        except (JellyDubError, TypeError, ValueError):
+            raise HTTPProblem(400, "Invalid provider settings; check model, backend, device, URL and credentials") from None
+        self._json(200, saved)
+
     def do_OPTIONS(self) -> None:
         try:
             self._check_local_request()
@@ -1062,6 +1155,10 @@ class _handler(BaseHTTPRequestHandler):
                     health["public_limits"] = vars(self.state.access.limits)
                 health["local"] = self.state.local
                 self._json(200, health)
+                return
+            if path == "/api/admin/providers":
+                self._admin_authorized()
+                self._json(200, self.state.manager.provider_settings.public())
                 return
             is_download = len(parts) == 5 and parts[:2] == ["api", "jobs"] and parts[3] == "outputs"
             owner = self._principal() if path.startswith("/api/") and not is_download else None
@@ -1098,6 +1195,9 @@ class _handler(BaseHTTPRequestHandler):
         try:
             self._check_local_request()
             path, parts = self._route()
+            if path.startswith("/api/admin/"):
+                self._admin_post(path)
+                return
             if path == "/api/session" and self.state.access:
                 if self.headers.get("Content-Length", "0") != "0":
                     raise HTTPProblem(400, "Yêu cầu phiên không nhận file hoặc nội dung.")
@@ -1130,7 +1230,7 @@ class _handler(BaseHTTPRequestHandler):
                                                        self.state.manager.max_upload_bytes)
                 options = parse_options(fields, self.state.manager.defaults)
                 if self.state.access and owner:
-                    if options["voice"] and options["voice"] not in {voice["id"] for voice in voice_catalog()}:
+                    if options["voice"] and options["voice"] not in {voice["id"] for voice in self.state.manager.voices()}:
                         raise HTTPProblem(400, "Giọng đọc không còn khả dụng. Hãy tải lại trang và chọn giọng khác.")
                     options = public_job_options(options, self.state.manager.defaults)
                 job = self.state.manager.submit(upload, name, options, owner=owner)
@@ -1167,7 +1267,8 @@ class _handler(BaseHTTPRequestHandler):
             self._problem(HTTPProblem(500, "Không thể hủy job"))
 
     def _static(self, path: str) -> None:
-        files = {"/": "index.html", "/index.html": "index.html", "/styles.css": "styles.css",
+        files = {"/admin": "admin.html", "/admin.html": "admin.html",
+                 "/admin.js": "admin.js", "/admin.css": "admin.css", "/": "index.html", "/index.html": "index.html", "/styles.css": "styles.css",
                  "/app.js": "app.js", "/config.js": "config.js", "/favicon.svg": "favicon.svg"}
         filename = files.get(path)
         if filename is None:
