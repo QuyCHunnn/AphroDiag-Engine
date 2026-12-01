@@ -33,6 +33,13 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/jellydub"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"web/index.html" = "jellydub/web/static/index.html"
+"web/styles.css" = "jellydub/web/static/styles.css"
+"web/app.js" = "jellydub/web/static/app.js"
+"web/config.js" = "jellydub/web/static/config.js"
+"web/favicon.svg" = "jellydub/web/static/favicon.svg"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = ["e2e: end-to-end test (needs ffmpeg + network for Edge-TTS)", "slow: downloads models"]

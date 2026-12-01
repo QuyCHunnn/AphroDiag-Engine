@@ -852,3 +852,25 @@ def test_auto_rejects_asr_backend_without_language_detection(stages):
     config.asr_backend = 'genai'
     with pytest.raises(JellyDubError, match='requires language detection'):
         p.auto(video, None, config)
+
+
+def test_generated_asr_timestamps_are_bounded_to_video(stages, monkeypatch):
+    video, _, config, _ = stages
+    from jellydub.subtitles import parse_srt, write_srt
+    monkeypatch.setattr(p, 'parse_srt', parse_srt)
+    monkeypatch.setattr(p, 'write_srt', write_srt)
+    monkeypatch.setattr(p, 'duration', lambda path: 12.0)
+    # A model can predict the end of a sentence beyond a cropped video's end.
+    monkeypatch.setattr(p, 'transcribe_video', lambda *a, **kw: ([
+        Cue(1, 0, 3.72, 'First'), Cue(2, 9.92, 13.76, 'Last'), Cue(3, 15, 16, 'Outside')
+    ], 'en'))
+    messages = []
+    subtitle, language = p._asr_subtitle(video, config, messages.append)
+    cues = p.parse_srt(subtitle)
+    assert language == 'en'
+    assert len(cues) == 2
+    assert cues[-1].start == 9.92 and cues[-1].end == 12
+    assert any('clipped' in message for message in messages)
+    # Cache reuse cannot revive timestamps outside the video.
+    monkeypatch.setattr(p, 'transcribe_video', lambda *a, **kw: pytest.fail('must reuse bounded cache'))
+    assert p._asr_subtitle(video, config, messages.append)[0] == subtitle

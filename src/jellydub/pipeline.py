@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import asdict, replace
 import json
 import logging
+import math
 from pathlib import Path
 from typing import Any, Callable
 
@@ -469,11 +470,19 @@ def auto(video: Path, srt: Path | None, config: Config, report: Reporter = print
 
 
 def _asr_subtitle(video: Path, config: Config, report: Reporter, *, on_region=None) -> tuple[Path, str]:
+    total = duration(video)
+
+    def bounded(cues):
+        if any(not math.isfinite(c.start) or not math.isfinite(c.end) for c in cues):
+            raise JellyDubError("ASR returned invalid subtitle timestamps")
+        return [replace(c, start=max(0, c.start), end=min(total, c.end)) for c in cues
+                if min(total, c.end) > max(0, c.start)]
+
     native_signature = []
     if config.asr_backend == "genai":
         from .asr_native import runtime_signature
         native_signature = [runtime_signature(config.asr_python)]
-    key = cache_key("asr-v4-bounded", _fingerprint(video), config.asr_model, config.source_lang,
+    key = cache_key("asr-v5-video-bounds", _fingerprint(video), config.asr_model, config.source_lang,
                     config.asr_backend, config.asr_device, config.asr_beam_size, *native_signature)
     folder = config.cache_dir / "transcriptions"
     subtitle = folder / f"{video.stem}-{key}.srt"
@@ -482,7 +491,7 @@ def _asr_subtitle(video: Path, config: Config, report: Reporter, *, on_region=No
         try:
             language = json.loads(metadata.read_text(encoding="utf-8"))["language"]
             if language in {"en", "vi"}:
-                cached = parse_srt(subtitle)
+                cached = bounded(parse_srt(subtitle))
                 if on_region:
                     on_region(cached)
                 report(f"Reusing cached ASR subtitles ({language})")
@@ -501,8 +510,14 @@ def _asr_subtitle(video: Path, config: Config, report: Reporter, *, on_region=No
         cache_dir=config.cache_dir / "asr-models",
         language=None if config.source_lang == "auto" else config.source_lang,
         **({"python_executable": config.asr_python} if config.asr_backend == "genai" else {}),
-        **({"on_region": on_region} if on_region is not None else {}),
+        **({"on_region": lambda region: on_region(bounded(region))} if on_region is not None else {}),
     )
+    clipped = bounded(cues)
+    if clipped != cues:
+        report("Warning: ASR timestamps clipped to video duration; review the final subtitle.")
+    cues = clipped
+    if not cues:
+        raise JellyDubError("ASR did not detect any speech within the video duration")
     write_srt(cues, subtitle)
     atomic_write_text(metadata, json.dumps({"language": language, "execution": execution}, ensure_ascii=False))
     report(f"ASR created {len(cues)} subtitle cues ({language})")

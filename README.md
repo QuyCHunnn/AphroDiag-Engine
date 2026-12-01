@@ -4,25 +4,29 @@
 
 JellyDub tự chép lời từ video, dịch sang tiếng Việt, tạo giọng rồi xuất video. Không cần SRT, file chỉ dẫn, giọng tham chiếu hoặc bước nghe thử. Video gốc được giữ nguyên.
 
-Hiện dùng bằng lệnh trong terminal. Mặc định dùng **VieNeu**, chạy cục bộ và không cần API key.
+Dùng được bằng **giao diện web kéo-thả video** hoặc CLI. Mặc định dùng **VieNeu**, chạy cục bộ và không cần API key. Hai cách triển khai chính: localhost và frontend Vercel Free, cùng dùng backend Python. Xem [hướng dẫn triển khai](DEPLOYMENT.md).
 
 ## 1. Cài đặt một lần
 
-Cần **Python 3.11–3.13**, **Git**, **FFmpeg** và **uv**. Nếu chưa có uv, cài theo [hướng dẫn này](https://docs.astral.sh/uv/getting-started/installation/).
-
-Ví dụ trên Ubuntu hoặc WSL:
+Các lệnh cài/chạy dành cho người triển khai; người dùng thao tác trên trình duyệt.
+Máy chạy engine cần **Python 3.11–3.13**, **FFmpeg** và **uv**.
+Trong thư mục source:
 
 ```bash
-sudo apt install git ffmpeg
-
-git clone --branch enhance/pipeline-performance https://github.com/QuyCHunnn/AphroDiag-Engine.git
-cd AphroDiag-Engine
-uv run python scripts/setup_engine.py
+uv sync --locked --no-dev --extra translate --extra asr --extra vieneu
 ```
 
-Lệnh cuối cài các thành phần cần thiết và kiểm tra môi trường. Lần đầu cần mạng để tải thư viện/model. Từ đây, chạy các lệnh trong thư mục `AphroDiag-Engine`.
+## 2. Dùng giao diện web
 
-## 2. Chạy video
+```bash
+uv run --no-sync jellydub web --open
+```
+
+Mở `http://127.0.0.1:8770`, kéo-thả video và bấm **Tạo giọng Việt**. Giao diện hiển thị tiến độ, nhật ký, nút hủy và các file tải xuống. Không cần nhập lệnh cho từng video.
+
+Backend phục vụ luôn giao diện khi chạy localhost. Khi dùng Vercel Free, deploy thư mục `web` và cấu hình sẵn URL backend. Xem [DEPLOYMENT.md](DEPLOYMENT.md).
+
+## 3. Chạy video bằng CLI
 
 Đặt video tiếng Anh vào thư mục repo rồi chạy:
 
@@ -34,7 +38,7 @@ Thay `video.mp4` bằng đường dẫn video của bạn. Engine nhận dạng 
 
 Quy trình chạy lần lượt: chép lời → dịch → tạo giọng → xuất video → kiểm tra file. Không tìm hoặc tải phụ đề có sẵn, không dừng để nghe thử. Tạo giọng từng câu một theo mặc định để giảm tải máy; thời gian chạy tùy độ dài video và phần cứng.
 
-## 3. Nhận kết quả
+## 4. Nhận kết quả
 
 Mở thư mục `output` sau khi lệnh hoàn tất:
 

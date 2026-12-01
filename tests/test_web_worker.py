@@ -1,0 +1,60 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import pytest
+
+from jellydub.models import JellyDubError
+from jellydub.web import worker
+
+
+@pytest.fixture(autouse=True)
+def no_background_parent_watchdog(monkeypatch):
+    # Unit tests run workers inside pytest; the real watchdog belongs to a
+    # separate child process and must not outlive these protocol tests.
+    monkeypatch.setattr(worker, "_watch_parent", lambda pid: None)
+
+
+def _request(tmp_path: Path) -> Path:
+    video = tmp_path / "video.mp4"
+    video.write_bytes(b"video")
+    request = tmp_path / "request.json"
+    request.write_text(json.dumps({
+        "video": str(video),
+        "out_dir": str(tmp_path / "output"),
+        "cache_dir": str(tmp_path / "cache"),
+        "config": None,
+        "options": {"tts": "edge"},
+        "events": str(tmp_path / "events.jsonl"),
+    }))
+    return request
+
+
+def test_worker_emits_file_protocol_and_redacts_paths(tmp_path, monkeypatch):
+    request = _request(tmp_path)
+
+    def fake_auto(video, srt, config, report):
+        report(f"Done: {tmp_path}/output/video.AI-Dub.vi.mkv")
+        output = tmp_path / "output" / "video.AI-Dub.vi.mkv"
+        output.parent.mkdir()
+        output.write_bytes(b"result")
+        return {"mkv": output}
+
+    monkeypatch.setattr(worker.pipeline, "auto", fake_auto)
+    assert worker.run(request) == 0
+    events = [json.loads(line) for line in (tmp_path / "events.jsonl").read_text().splitlines()]
+    assert events[0] == {"type": "progress", "message": "Done: <output>/video.AI-Dub.vi.mkv"}
+    assert events[-1]["type"] == "result"
+    assert events[-1]["outputs"]["mkv"].endswith("video.AI-Dub.vi.mkv")
+
+
+def test_worker_returns_user_error_event(tmp_path, monkeypatch):
+    request = _request(tmp_path)
+
+    def fail(*args, **kwargs):
+        raise JellyDubError("Video không có track tiếng Anh")
+
+    monkeypatch.setattr(worker.pipeline, "auto", fail)
+    assert worker.run(request) == 1
+    event = json.loads((tmp_path / "events.jsonl").read_text().splitlines()[-1])
+    assert event == {"type": "error", "message": "Video không có track tiếng Anh"}

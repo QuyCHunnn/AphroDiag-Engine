@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Chép lời, dịch và tạo giọng tiếng Việt cho video tiếng Anh bằng JellyDub.">
+  <meta name="theme-color" content="#0b1220">
+  <title>JellyDub — Video tiếng Anh, giọng Việt</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="JellyDub">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 17h4l3-9 5 17 4-13 3 5h5"/></svg>
+      <span>JellyDub</span>
+    </a>
+    <div class="topbar-actions">
+      <span class="connection" id="connection"><i></i><span>Đang kết nối…</span></span>
+      <button class="ghost hidden" id="settingsButton" type="button">Kết nối</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <h1>Tạo giọng Việt cho video</h1>
+      <p id="introText">Chọn video tiếng Anh, JellyDub tạo bản lồng tiếng và phụ đề tiếng Việt.</p>
+    </section>
+
+    <div class="workspace">
+      <section class="card upload-card" id="uploadCard">
+        <div class="card-heading">
+          <div><h2>Chọn video</h2></div>
+          <span class="badge">MP4 · MKV · MOV · WEBM</span>
+        </div>
+
+        <form id="uploadForm">
+          <label class="dropzone" id="dropzone" for="videoInput">
+            <input id="videoInput" aria-describedby="fileLimit" type="file" accept=".mp4,.mkv,.mov,.webm,.avi,.m4v">
+            <svg class="upload-icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 31V8m-8 8 8-8 8 8M10 28v10h28V28"/></svg>
+            <strong id="dropTitle">Kéo-thả video vào đây</strong>
+            <span id="dropHint">hoặc bấm để chọn file từ máy</span>
+            <span class="file-limit" id="fileLimit">Tối đa 2 GB</span>
+          </label>
+          <div class="selected-file hidden" id="selectedFile">
+            <div><strong id="fileName"></strong><span id="fileSize"></span></div>
+            <button class="icon-button" id="removeFile" type="button" aria-label="Bỏ video đã chọn">×</button>
+          </div>
+
+          <div class="basic-options">
+            <label id="voiceLabel">Giọng đọc
+              <select id="voice" name="voice">
+                <option value="Hải Đăng">Hải Đăng</option>
+                <option value="Xuân Vĩnh">Xuân Vĩnh</option>
+              </select>
+            </label>
+            <label class="check"><input id="mp4" name="mp4" type="checkbox" checked> Tạo video MP4 dễ mở</label>
+          </div>
+          <div class="upload-progress hidden" id="uploadProgress">
+            <div><span>Đang tải video lên</span><strong id="uploadPercent">0%</strong></div>
+            <progress id="uploadBar" aria-label="Tiến độ chuyển video" max="100" value="0"></progress>
+          </div>
+          <div class="alert hidden" id="formError" role="alert"></div>
+          <button class="primary submit" id="submitButton" type="submit">
+            <span>Tạo giọng Việt</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+          </button>
+          <p class="privacy" id="privacyText"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2 4 4v5c0 4 3 7 6 9 3-2 6-5 6-9V4z"/></svg>Video được xử lý tại máy chạy JellyDub.</p>
+        </form>
+      </section>
+
+      <aside class="side-column">
+        <section class="card" id="historyCard">
+          <h2>Video gần đây</h2>
+          <p id="historyMessage" class="muted">Các video đã xử lý sẽ hiện ở đây.</p>
+          <div id="historyList" class="history-list"></div>
+          <p class="muted">File trong JellyDub được giữ 7 ngày. Lưu kết quả về máy nếu muốn giữ lâu hơn.</p>
+        </section>
+        <p class="muted" id="processingHint">Bạn có thể đóng tab rồi mở lại để xem tiến độ. Lần đầu xử lý có thể lâu hơn vì cần tải model.</p>
+      </aside>
+    </div>
+
+    <section class="card job-card hidden" id="jobCard" aria-live="polite">
+      <div class="job-heading">
+        <div><span class="pulse" id="jobPulse"></span><div><h2 id="jobName">Video</h2><p id="jobStatus">Đang chờ</p></div></div>
+        <div class="job-actions">
+          <button class="danger hidden" id="cancelButton" type="button">Hủy xử lý</button>
+          <button class="ghost hidden" id="retryButton" type="button">Thử lại video</button>
+          <button class="ghost" id="newJobButton" type="button">Video mới</button>
+        </div>
+      </div>
+      <div class="job-progress"><progress id="jobBar" aria-label="Tiến độ xử lý video" max="100" value="0"></progress><strong id="jobPercent">0%</strong></div>
+      <p class="job-message" id="jobMessage">Đang chuẩn bị…</p>
+      <div class="alert hidden" id="jobError" role="alert"></div>
+      <div class="stages" id="stages">
+        <div data-stage="0"><span>1</span>Chép lời</div>
+        <div data-stage="1"><span>2</span>Dịch</div>
+        <div data-stage="2"><span>3</span>Tạo giọng</div>
+        <div data-stage="3"><span>4</span>Xuất file</div>
+      </div>
+      <div class="outputs hidden" id="outputsSection">
+        <h3>Kết quả</h3>
+        <p>Lưu video để xem và chia sẻ. Phụ đề và báo cáo kiểm tra nằm bên dưới.</p>
+        <div class="output-grid" id="outputs"></div>
+      </div>
+      <details class="logs">
+        <summary>Nhật ký xử lý</summary>
+        <ol id="logs"></ol>
+        <button class="ghost" id="saveLogButton" type="button">Lưu nhật ký để gửi hỗ trợ</button>
+      </details>
+    </section>
+  </main>
+
+  <footer><span>JellyDub</span><span>Kiểm tra tự động không thay thế người xem lại bản dịch.</span></footer>
+
+  <dialog id="settingsDialog">
+    <form id="settingsForm">
+      <div class="dialog-heading"><h2>Kết nối JellyDub</h2><button class="icon-button" id="closeSettings" type="button" aria-label="Đóng">×</button></div>
+      <p>Nhập mã truy cập nếu được yêu cầu. Địa chỉ dịch vụ do người vận hành cung cấp.</p>
+      <label id="apiUrlLabel">Địa chỉ API
+        <input id="apiUrl" type="url" placeholder="https://" autocomplete="url">
+      </label>
+      <label>Mã truy cập
+        <input id="accessCode" type="password" placeholder="Chỉ cần nếu máy chủ yêu cầu" autocomplete="off">
+      </label>
+      <p class="dialog-note">Mã truy cập chỉ lưu trong phiên tab này.</p>
+      <div class="alert hidden" id="settingsError" role="alert"></div>
+      <button class="primary" id="saveSettings" type="submit">Kết nối</button>
+    </form>
+  </dialog>
+  <noscript>JellyDub cần bật JavaScript để upload và theo dõi xử lý.</noscript>
+  <script src="/config.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
