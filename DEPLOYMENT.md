@@ -27,6 +27,20 @@ Model tự tải khi cần ở lần xử lý đầu. Có lịch sử, hủy và
 
 Chỉ dẫn cảm xúc/cách đọc được tạo bên trong engine, dùng chung cho `auto`, `dub`, `preview` và backend web. Mặc định dùng quy tắc local, không gọi API. Có thể chạy `jellydub web --config examples/speech-direction.toml` và chỉnh cấu hình mẫu để bật Gemini phân tích lời thoại cùng ngữ cảnh. Chế độ này cần khóa API và có thể phát sinh phí; không tự bật chỉ vì máy có khóa. Engine lưu `speech-direction.json` trong cache công việc, đồng thời đưa vào báo cáo kiểm tra của luồng `auto`. Báo cáo phân biệt chỉ dẫn gửi tới TTS, mô phỏng bằng dấu câu và không hỗ trợ; chưa xác nhận cảm xúc nghe được. Các luồng live/HLS cũ chưa tích hợp bước phân tích này.
 
+## Intel GPU trên máy chạy backend
+
+Cài thêm `--extra intel` khi đồng bộ môi trường, rồi chạy:
+
+```bash
+uv run --no-sync jellydub web --config examples/web-intel.toml
+```
+
+Cấu hình này dùng OpenVINO GPU cho nhận dạng tiếng Anh. VieNeu v3 Turbo và OPUS
+vẫn dùng CPU trên Intel; đây chưa phải pipeline chạy toàn bộ bằng GPU.
+Thiết bị/model của phiên public lấy từ cấu hình host, người dùng web không đổi được.
+Yêu cầu GPU tường minh sẽ báo lỗi nếu không chạy được, không âm thầm đổi sang CPU.
+Đo tốc độ trên máy đích trước khi dùng; Intel iGPU không luôn nhanh hơn CPU.
+
 ## Vercel Free
 
 Deploy frontend lên Vercel; engine vẫn chạy ở backend riêng có HTTPS.

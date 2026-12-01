@@ -244,3 +244,24 @@ def test_trusted_proxy_uses_rightmost_untrusted_ip(public_server):
     assert _request(base+'/api/session',method='POST',headers=headers)[0]==429
     headers['X-Forwarded-For']='1.1.1.1, 4.4.4.4'
     assert _request(base+'/api/session',method='POST',headers=headers)[0]==200
+
+
+def test_public_devices_follow_host_config_not_browser(public_server):
+    from jellydub.config import Config
+    base, server = public_server
+    server.manager.defaults = Config(asr_backend='openvino', asr_device='gpu',
+                                     tts_device='cpu', translate_device='cpu')
+    body, headers = _upload()
+    boundary = headers['Content-Type'].split('boundary=')[1]
+    fields = (f'--{boundary}\r\nContent-Disposition: form-data; name="asr_backend"\r\n\r\nfaster-whisper\r\n'
+              f'--{boundary}\r\nContent-Disposition: form-data; name="asr_device"\r\n\r\ncpu\r\n').encode()
+    body = fields + body
+    headers.update(auth(session(base)))
+    status, _, result = _request(base+'/api/jobs', method='POST', body=body, headers=headers)
+    assert status == 202, result
+    job_id = json.loads(result)['job']['id']
+    options = server.manager.get(job_id).options
+    assert options['asr_backend'] == 'openvino'
+    assert options['asr_device'] == 'gpu'
+    assert options['tts_device'] == 'cpu'
+    assert options['translate_device'] == 'cpu'

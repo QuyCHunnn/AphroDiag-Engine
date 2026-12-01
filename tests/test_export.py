@@ -102,3 +102,20 @@ def test_atomic_failure_keeps_previous_export(tmp_path, monkeypatch):
         export_mp3(tmp_path / 'input.wav', output)
     assert output.read_bytes() == b'previous export'
     assert not (tmp_path / 'existing.part.mp3').exists()
+
+
+def test_mux_skips_source_data_tracks(tmp_path):
+    source = tmp_path / 'source.mp4'
+    metadata = tmp_path / 'chapters.txt'
+    metadata.write_text(';FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=1000\ntitle=Chapter 1\n')
+    run_ffmpeg(['-f', 'lavfi', '-i', 'color=s=32x32:r=1:d=1',
+                '-f', 'ffmetadata', '-i', str(metadata), '-map', '0:v',
+                '-map_metadata', '1', '-map_chapters', '1', '-c:v', 'libx264', str(source)])
+    assert any(s['codec_type'] == 'data' for s in probe(source)['streams'])
+    audio = tmp_path / 'dub.wav'
+    run_ffmpeg(['-f', 'lavfi', '-i', 'sine=duration=1', str(audio)])
+    subtitle = tmp_path / 'sub.srt'
+    subtitle.write_text('1\n00:00:00,000 --> 00:00:01,000\nXin chào\n')
+    result = tmp_path / 'result.mkv'
+    mux_mkv(source, audio, subtitle, result)
+    assert {s['codec_type'] for s in probe(result)['streams']} == {'video', 'audio', 'subtitle'}

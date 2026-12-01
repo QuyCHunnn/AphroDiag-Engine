@@ -83,8 +83,6 @@ def run(request_path: Path) -> int:
             if length > request["max_video_seconds"]:
                 raise JellyDubError(f"Video dài hơn giới hạn {request['max_video_seconds'] // 60} phút.")
         options = dict(request["options"])
-        if request.get("owner"):
-            options.update(device="cpu", tts_device="cpu", translate_device="cpu")
         settings = load_config(
             Path(request["config"]) if request.get("config") else None,
             out_dir=out_dir,

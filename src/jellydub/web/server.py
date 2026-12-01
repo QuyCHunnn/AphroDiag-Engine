@@ -1114,9 +1114,12 @@ class _handler(BaseHTTPRequestHandler):
                 if self.state.access and owner:
                     if options["voice"] and options["voice"] not in {voice["id"] for voice in voice_catalog()}:
                         raise HTTPProblem(400, "Giọng đọc không còn khả dụng. Hãy tải lại trang và chọn giọng khác.")
-                    # Anonymous users cannot select larger models or paid providers.
-                    options.update(tts="vieneu", translator="opus-mt", asr_model="small", asr_device="cpu",
-                                   asr_backend="faster-whisper", tts_precision="fp32")
+                    # Providers, models and execution devices are controlled by the host operator.
+                    defaults = self.state.manager.defaults
+                    options.update(tts="vieneu", translator="opus-mt", asr_model=defaults.asr_model,
+                                   asr_device=defaults.asr_device, asr_backend=defaults.asr_backend,
+                                   device=defaults.device, tts_device=defaults.tts_device or "cpu",
+                                   translate_device=defaults.translate_device or "cpu", tts_precision="fp32")
                 job = self.state.manager.submit(upload, name, options, owner=owner)
                 upload = None  # submit moved it into the job directory
                 self._json(202, {"job": self._job_data(job)})

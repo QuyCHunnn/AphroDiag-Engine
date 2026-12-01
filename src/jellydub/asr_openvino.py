@@ -113,11 +113,14 @@ def transcribe(audio, *, model_name: str, device: str, cache_dir: Path,
     if not speech:
         return [], language or "und"
     path = _model_path(model_name, cache_dir)
+    compiled_cache = cache_dir / "openvino-compiled"
+    compiled_cache.mkdir(parents=True, exist_ok=True)
     model = recognizer = None
     try:
         model = OVModelForSpeechSeq2Seq.from_pretrained(
             str(path), device=device, export=False, local_files_only=True,
-            ov_config={"INFERENCE_PRECISION_HINT": "f32"}, trust_remote_code=False,
+            ov_config={"INFERENCE_PRECISION_HINT": "f32", "CACHE_DIR": str(compiled_cache.resolve())},
+            trust_remote_code=False,
         )
         processor = AutoProcessor.from_pretrained(str(path), local_files_only=True, trust_remote_code=False)
         if language is None:

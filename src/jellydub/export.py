@@ -50,7 +50,7 @@ def mux_mkv(
     title: str = "Tiếng Việt (AI Dub)",
     subtitle_title: str = "Phụ đề tiếng Việt",
 ) -> None:
-    """Copy original streams and append selectable Vietnamese audio and subtitle tracks."""
+    """Copy Matroska-compatible streams and append Vietnamese audio/subtitles."""
     streams = probe(video)["streams"]
     audio_count = sum(s.get("codec_type") == "audio" for s in streams)
     subtitle_count = sum(s.get("codec_type") == "subtitle" for s in streams)
@@ -60,7 +60,7 @@ def mux_mkv(
             defaults.extend([f"-disposition:{kind}:{index}", "-default"])
     _export([
         "-i", str(video), "-i", str(dub_audio), "-i", str(subtitle),
-        "-map", "0", "-map", "1:a:0", "-map", "2:0",
+        "-map", "0", "-map", "-0:d?", "-map", "1:a:0", "-map", "2:0",
         "-map_metadata", "0", "-map_chapters", "0", "-c", "copy", *defaults,
         f"-c:a:{audio_count}", "aac", f"-b:a:{audio_count}", "192k",
         f"-metadata:s:a:{audio_count}", "language=vie",

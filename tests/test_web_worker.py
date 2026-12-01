@@ -84,3 +84,17 @@ def test_worker_accepts_long_video_without_duration_limit(tmp_path, monkeypatch)
     monkeypatch.setattr(worker.pipeline, 'auto', lambda *a, **k: called.append(True) or {})
     assert worker.run(request) == 0
     assert called == [True]
+
+
+def test_public_worker_preserves_host_gpu_selection(tmp_path, monkeypatch):
+    request = _request(tmp_path)
+    data = json.loads(request.read_text())
+    data['owner'] = 'a'*32
+    data['options'].update(asr_backend='openvino', asr_device='gpu',
+                           tts_device='cpu', translate_device='cpu')
+    request.write_text(json.dumps(data))
+    configs = []
+    monkeypatch.setattr(worker.pipeline, 'auto', lambda v, s, config, **kw: configs.append(config) or {})
+    assert worker.run(request) == 0
+    assert configs[0].asr_backend == 'openvino'
+    assert configs[0].asr_device == 'gpu'
