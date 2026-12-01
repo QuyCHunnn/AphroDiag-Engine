@@ -17,7 +17,7 @@
     </a>
     <div class="topbar-actions">
       <span class="connection" id="connection"><i></i><span>Đang kết nối…</span></span>
-      <button class="ghost hidden" id="settingsButton" type="button">Kết nối</button>
+      <button class="ghost hidden" id="reconnectButton" type="button">Kết nối lại</button>
     </div>
   </header>
 
@@ -48,10 +48,19 @@
           </div>
 
           <div class="basic-options">
+            <label>Loại giọng
+              <select id="voiceGender">
+                <option value="male">Nam</option>
+                <option value="female">Nữ</option>
+              </select>
+            </label>
             <label id="voiceLabel">Giọng đọc
-              <select id="voice" name="voice">
-                <option value="Hải Đăng">Hải Đăng</option>
-                <option value="Xuân Vĩnh">Xuân Vĩnh</option>
+              <select id="voice" name="voice" aria-label="Chọn giọng đọc"></select>
+            </label>
+            <label>Âm thanh
+              <select id="mix" name="mix">
+                <option value="dub-only">Lồng tiếng · chỉ giọng Việt</option>
+                <option value="voiceover">Voice-over · giữ tiếng gốc nhỏ</option>
               </select>
             </label>
             <label class="check"><input id="mp4" name="mp4" type="checkbox" checked> Tạo video MP4 dễ mở</label>
@@ -65,6 +74,7 @@
             <span>Tạo giọng Việt</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
           </button>
           <p class="privacy" id="privacyText"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2 4 4v5c0 4 3 7 6 9 3-2 6-5 6-9V4z"/></svg>Video được xử lý tại máy chạy JellyDub.</p>
+          <p class="muted" id="usageLimits"></p>
         </form>
       </section>
 
@@ -73,7 +83,7 @@
           <h2>Video gần đây</h2>
           <p id="historyMessage" class="muted">Các video đã xử lý sẽ hiện ở đây.</p>
           <div id="historyList" class="history-list"></div>
-          <p class="muted">File trong JellyDub được giữ 7 ngày. Lưu kết quả về máy nếu muốn giữ lâu hơn.</p>
+          <p class="muted" id="retentionHint">Lịch sử thuộc phiên dùng trên trình duyệt này. Hãy lưu kết quả về máy để giữ lâu hơn.</p>
         </section>
         <p class="muted" id="processingHint">Bạn có thể đóng tab rồi mở lại để xem tiến độ. Lần đầu xử lý có thể lâu hơn vì cần tải model.</p>
       </aside>
@@ -90,6 +100,7 @@
       </div>
       <div class="job-progress"><progress id="jobBar" aria-label="Tiến độ xử lý video" max="100" value="0"></progress><strong id="jobPercent">0%</strong></div>
       <p class="job-message" id="jobMessage">Đang chuẩn bị…</p>
+      <p class="muted" id="jobSettings"></p>
       <div class="alert hidden" id="jobError" role="alert"></div>
       <div class="stages" id="stages">
         <div data-stage="0"><span>1</span>Chép lời</div>
@@ -112,21 +123,6 @@
 
   <footer><span>JellyDub</span><span>Kiểm tra tự động không thay thế người xem lại bản dịch.</span></footer>
 
-  <dialog id="settingsDialog">
-    <form id="settingsForm">
-      <div class="dialog-heading"><h2>Kết nối JellyDub</h2><button class="icon-button" id="closeSettings" type="button" aria-label="Đóng">×</button></div>
-      <p>Nhập mã truy cập nếu được yêu cầu. Địa chỉ dịch vụ do người vận hành cung cấp.</p>
-      <label id="apiUrlLabel">Địa chỉ API
-        <input id="apiUrl" type="url" placeholder="https://" autocomplete="url">
-      </label>
-      <label>Mã truy cập
-        <input id="accessCode" type="password" placeholder="Chỉ cần nếu máy chủ yêu cầu" autocomplete="off">
-      </label>
-      <p class="dialog-note">Mã truy cập chỉ lưu trong phiên tab này.</p>
-      <div class="alert hidden" id="settingsError" role="alert"></div>
-      <button class="primary" id="saveSettings" type="submit">Kết nối</button>
-    </form>
-  </dialog>
   <noscript>JellyDub cần bật JavaScript để upload và theo dõi xử lý.</noscript>
   <script src="/config.js"></script>
   <script src="/app.js"></script>

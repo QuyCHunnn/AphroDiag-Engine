@@ -20,7 +20,8 @@ uv run --no-sync jellydub web --open
 Trình duyệt mở `http://127.0.0.1:8770`. Backend phục vụ cả giao diện và API;
 không cần Node, build frontend hoặc cấu hình URL khi chạy local.
 
-Chọn video → **Tạo giọng Việt** → theo dõi → **Lưu video**.
+Chọn video → chọn **Nam/Nữ** và tên giọng → chọn **Lồng tiếng** hoặc **Voice-over** → **Tạo giọng Việt** → theo dõi → **Lưu video**.
+Lồng tiếng chỉ giữ giọng Việt; voice-over giữ tiếng gốc ở mức nhỏ. Không tự tách riêng nhạc và giọng gốc.
 Model tự tải khi cần ở lần xử lý đầu. Có lịch sử, hủy và thử lại; không có bước cài desktop riêng.
 Đóng tab không dừng backend. Ctrl+C trong cửa sổ backend để dừng ứng dụng.
 
@@ -29,9 +30,9 @@ Model tự tải khi cần ở lần xử lý đầu. Có lịch sử, hủy và
 Deploy frontend lên Vercel; engine vẫn chạy ở backend riêng có HTTPS.
 
 Backend hiện tại đã chạy tại `https://desktop-6lhrq47.tailebdbc2.ts.net:8443` và cho phép
-website `https://jellyengine.vercel.app`. Source `web/build.mjs` đã đặt sẵn endpoint này:
+website `https://aphrodiag-engine-web.vercel.app`. Source `web/build.mjs` đã đặt sẵn endpoint này:
 upload lại thư mục `web` và deploy là frontend nhận URL mới, không bắt buộc thêm biến môi trường.
-Mã truy cập riêng nằm trong `runtime/backend/access-code.txt`; không upload thư mục runtime.
+Không upload thư mục runtime hoặc thông tin quản trị lên Git/Vercel.
 Backend chạy trên máy Windows/WSL hiện tại, cần giữ máy bật và có mạng.
 
 1. Import repo vào Vercel, dùng gói Free và đặt **Root Directory** là `web`.
@@ -43,27 +44,29 @@ mật khẩu/query. Không nhúng mã truy cập vào frontend.
 Không cần sửa `config.js` thủ công. Build/output sử dụng cấu hình chuẩn của
 [Vercel](https://vercel.com/docs/project-configuration/vercel-json).
 
-Ở backend, đặt hai biến môi trường trước khi khởi động:
+Ở backend, đặt biến môi trường trước khi khởi động:
 
-- `JELLYDUB_API_KEY`: mã truy cập mạnh, cung cấp riêng cho người dùng.
 - `JELLYDUB_ALLOWED_ORIGINS`: origin website Vercel, ví dụ `https://TEN-WEBSITE.vercel.app`.
+- `JELLYDUB_TRUSTED_PROXIES`: CIDR của reverse proxy thực sự, ví dụ `127.0.0.1/32,::1/128` nếu proxy cùng máy. Proxy phải ghi đè `X-Forwarded-For` bằng IP khách; không tin header do khách tự gửi.
+- `JELLYDUB_API_KEY`: tùy chọn, khóa quản trị riêng có thể đọc mọi công việc. Không cung cấp cho người dùng, không nhúng frontend. Đổi khóa nếu từng dùng làm mã truy cập chung.
 
 Sau đó chạy backend sau HTTPS reverse proxy:
 
 ```bash
-uv run --no-sync jellydub web --host 0.0.0.0 --port 8770
+uv run --no-sync jellydub web --public --host 127.0.0.1 --port 8770
 ```
 
-Người dùng mở website và nhập mã truy cập được cấp; URL backend đã được cấu hình sẵn.
-Đây là workspace dùng chung cho người có mã truy cập, chưa có tài khoản/phân quyền từng người.
+Người dùng mở website; phiên ẩn danh được tạo tự động, không nhập mã. Mỗi phiên có lịch sử riêng, được lưu trong trình duyệt. Xóa dữ liệu trình duyệt hoặc dùng trình duyệt khác sẽ không lấy lại lịch sử cũ; đây chưa phải tài khoản đăng nhập.
 Vercel Free chỉ phục vụ frontend, không cung cấp tài nguyên xử lý video của backend.
+
+Mẫu cấu hình Linux nằm trong `deploy/`: service systemd, biến môi trường và đoạn cấu hình Nginx cho HTTPS. Cần điều chỉnh đường dẫn, tạo tài khoản dịch vụ/thư mục và cấu hình chứng chỉ trên host thật. Các mẫu này chưa được nghiệm thu trên VPS mới. Chưa có VPS thì dùng máy hiện tại để thử; website chưa thể hoạt động độc lập khi máy này tắt.
 
 ## Dữ liệu
 
 Video và kết quả nằm trong thư mục data của backend; có thể đổi bằng `--data-dir`.
-Mặc định nhận file tối đa 2 GB, chạy từng job và giữ kết quả 7 ngày.
-Đổi giới hạn bằng `--max-upload-mb` và `--retention-hours`.
-Reverse proxy cần cho phép upload tương ứng (2 GB mặc định).
+Chế độ public mặc định nhận file tối đa 100 MB, video tối đa 5 phút; mỗi phiên có một công việc đang chờ/chạy và mỗi phiên/IP tối đa 3 lượt tạo hoặc thử lại trong 60 phút. Một worker xử lý lần lượt; mỗi lượt tối đa 30 phút. Phiên mới cũng bị giới hạn theo IP. Đây là giới hạn sử dụng, không thay thế bảo vệ lưu lượng của host.
+Kết quả public được giữ 24 giờ. Link tải có chữ ký hết hạn sau 15 phút; mở lại công việc để nhận link mới. Người nhận link hợp lệ có thể tải trong thời hạn đó. Cache xử lý nằm cùng công việc và được xóa khi công việc hết hạn; model dùng chung được giữ lại.
+Các biến `JELLYDUB_PUBLIC_*` trong `deploy/backend.env.example` điều chỉnh giới hạn public. Reverse proxy cần cho upload tương ứng. Giữ bền vững thư mục data, bao gồm `session-secret` và `usage.sqlite3`, qua các lần restart/deploy để không mất phiên hoặc reset quota.
 Khi báo cáo yêu cầu xem lại, kiểm tra bản dịch/phụ đề trước khi chia sẻ.
 
 ## Kiểm tra
@@ -74,5 +77,6 @@ node --check web/app.js
 ```
 
 Khi có backend, đặt `JELLYDUB_API_URL` trong Vercel rồi redeploy để bật xử lý video.
-Chưa deploy online trong phiên này. Source đóng gói Windows/Docker cũ được lưu ở
+Nghiệm thu bản public cần kiểm tra hai phiên không đọc được công việc của nhau, chọn giọng/chế độ được giữ tới kết quả, upload và tải thật qua HTTPS, xem lại lịch sử sau reload, và nghe kiểm tra chất lượng. Điều kiện chạy liên tục khi máy cá nhân tắt còn phụ thuộc host backend public; Vercel frontend không đáp ứng điều kiện này một mình.
+Source đóng gói Windows/Docker cũ được lưu ở
 `artifacts/web-simple-2026-11-30/previous/`, không thuộc luồng chính.

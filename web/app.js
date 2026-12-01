@@ -4,8 +4,10 @@
   const $ = (id) => document.getElementById(id);
   const configured = window.JELLYDUB_CONFIG || {};
   const state = {
-    base: configured.local ? "" : configured.apiUrl || sessionStorage.getItem("jellydub.apiUrl") || "",
-    key: configured.local ? "" : sessionStorage.getItem("jellydub.accessCode") || "",
+    base: configured.local ? "" : configured.apiUrl || "",
+    token: "",
+    sessionRequest: null,
+    storageAvailable: true,
     health: null,
     file: null,
     job: null,
@@ -31,28 +33,43 @@
     return state.base.replace(/\/$/, "") + path;
   }
 
-  async function probeBackend(base, key) {
-    const headers = new Headers();
-    if (key) headers.set("Authorization", `Bearer ${key}`);
-    const load = async (path) => {
-      const response = await fetch(base.replace(/\/$/, "") + path, { headers, cache: "no-store" });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || `Lỗi HTTP ${response.status}`);
-      return data;
-    };
-    const health = await load("/api/health");
-    if (health.auth_required) {
-      if (!key) throw new Error("Máy chủ yêu cầu mã truy cập.");
-      await load("/api/auth");
-    }
-    return health;
+  const storagePrefix = `jellydub.anonymous:${state.base || location.origin}`;
+  function readStorage(name) {
+    try { return localStorage.getItem(`${storagePrefix}:${name}`); } catch { state.storageAvailable = false; return null; }
+  }
+  function saveStorage(name, value) {
+    try {
+      if (value === null) localStorage.removeItem(`${storagePrefix}:${name}`);
+      else localStorage.setItem(`${storagePrefix}:${name}`, value);
+    } catch { state.storageAvailable = false; }
+  }
+  state.token = readStorage("token") || "";
+
+  async function ensureSession() {
+    if (state.sessionRequest) return state.sessionRequest;
+    state.sessionRequest = (async () => {
+      const headers = new Headers();
+      if (state.token) headers.set("Authorization", `Bearer ${state.token}`);
+      const response = await fetch(apiUrl("/api/session"), { method: "POST", headers,
+        cache: "no-store", signal: AbortSignal.timeout(15000) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Chưa tạo được phiên dùng. Hãy thử lại.");
+      if (typeof data.token !== "string" || data.token.length > 200) throw new Error("Dịch vụ chưa tạo được phiên dùng hợp lệ. Hãy thử lại.");
+      state.token = data.token;
+      saveStorage("token", state.token);
+    })();
+    try { await state.sessionRequest; } finally { state.sessionRequest = null; }
   }
 
   async function request(path, options = {}) {
     const headers = new Headers(options.headers || {});
-    if (state.key) headers.set("Authorization", `Bearer ${state.key}`);
-    const response = await fetch(apiUrl(path), { ...options, headers, cache: "no-store" });
+    if (state.token) headers.set("Authorization", `Bearer ${state.token}`);
+    const response = await fetch(apiUrl(path), { ...options, headers, cache: "no-store", signal: AbortSignal.timeout(15000) });
     const data = await response.json().catch(() => ({ error: "Máy chủ trả về dữ liệu không hợp lệ" }));
+    if (response.status === 401 && state.health?.anonymous_sessions && !options.retried) {
+      await ensureSession();
+      return request(path, { ...options, retried: true });
+    }
     if (!response.ok) {
       const error = new Error(data.error || `Lỗi HTTP ${response.status}`);
       error.status = response.status;
@@ -82,17 +99,32 @@
 
   function populateOptions() {
     const local = state.health.local === true;
-    $("settingsButton").classList.toggle("hidden", local);
-    $("apiUrlLabel").classList.toggle("hidden", local || !!configured.apiUrl);
-    $("settingsButton").textContent = configured.apiUrl ? "Mã truy cập" : "Kết nối";
     $("privacyText").textContent = local
       ? "Video được xử lý trên máy này."
       : "Video được tải lên và xử lý tại máy chủ JellyDub.";
-    const tts = state.health.defaults?.tts || "vieneu";
-    $("voice").disabled = tts !== "vieneu";
-    $("voiceLabel").classList.toggle("hidden", tts !== "vieneu");
+    populateVoices();
     $("fileLimit").textContent = `Tối đa ${formatBytes(state.health.max_upload_bytes || 2 * 1024 ** 3)}`;
+    const limits = state.health.public_limits;
+    $("usageLimits").textContent = limits
+      ? `Tối đa ${Math.floor(limits.video_seconds / 60)} phút/video · ${limits.attempts_per_hour} lượt bắt đầu mỗi giờ · ${limits.active_per_session} video đang xử lý mỗi phiên.`
+      : "";
+    $("retentionHint").textContent = `Lịch sử riêng trên trình duyệt này. Kết quả được giữ ${state.health.retention_hours || 24} giờ; hãy lưu về máy để giữ lâu hơn.`;
+    if (!state.storageAvailable) $("retentionHint").textContent += " Trình duyệt đang chặn lưu phiên: hãy giữ tab này mở và tải kết quả về máy.";
+    $("submitButton").disabled = state.health.ready === false || !state.token;
     if (!state.health.ffmpeg) showError($("formError"), "Máy chạy JellyDub chưa có FFmpeg. Liên hệ người triển khai để bổ sung.");
+  }
+
+  function populateVoices() {
+    const current = $("voice").value;
+    const choices = (state.health?.voices || []).filter(voice => voice.gender === $("voiceGender").value);
+    $("voice").replaceChildren();
+    for (const voice of choices) {
+      const option = document.createElement("option");
+      option.value = voice.id;
+      option.textContent = voice.description ? `${voice.name} · ${voice.description}` : voice.name;
+      $("voice").append(option);
+    }
+    if (choices.some(voice => voice.id === current)) $("voice").value = current;
   }
 
   async function loadHistory() {
@@ -113,7 +145,7 @@
           if (state.xhr) return;
           try {
             state.job = (await request(`/api/jobs/${job.id}`)).job;
-            sessionStorage.setItem("jellydub.jobId", job.id);
+            saveStorage("job", job.id);
             renderJob();
             startPolling();
           } catch (error) { showError($("formError"), error.message); }
@@ -122,23 +154,6 @@
       }
     } catch {
       $("historyMessage").textContent = "Chưa lấy được lịch sử. Mở lại JellyDub để thử lại.";
-    }
-  }
-
-  async function loadHealth({ quiet = false } = {}) {
-    try {
-      state.health = await request("/api/health");
-      populateOptions();
-      setConnection(state.health.auth_required && !state.key ? "Cần mã truy cập" : "Đã kết nối", "online");
-      if (!quiet && state.health.ffmpeg) showError($("formError"), "");
-      return true;
-    } catch (error) {
-      setConnection("Chưa kết nối", "offline");
-      if (!quiet) {
-        showError($("formError"), error.message);
-        openSettings(error.message);
-      }
-      return false;
     }
   }
 
@@ -185,7 +200,8 @@
     const xhr = new XMLHttpRequest();
     state.xhr = xhr;
     xhr.open("POST", apiUrl("/api/jobs"));
-    if (state.key) xhr.setRequestHeader("Authorization", `Bearer ${state.key}`);
+    xhr.timeout = 10 * 60 * 1000;
+    if (state.token) xhr.setRequestHeader("Authorization", `Bearer ${state.token}`);
     xhr.upload.onprogress = (event) => {
       if (!event.lengthComputable) return;
       const percent = Math.round(event.loaded / event.total * 100);
@@ -203,14 +219,14 @@
         showError($("formError"), payload.error || "Không thể tạo job.");
         return;
       }
-      sessionStorage.setItem("jellydub.jobId", payload.job.id);
+      saveStorage("job", payload.job.id);
       state.job = payload.job;
       state.logSignature = "";
       renderJob();
       startPolling();
       loadHistory();
     };
-    xhr.onerror = () => {
+    xhr.ontimeout = xhr.onerror = () => {
       state.xhr = null;
       $("uploadProgress").classList.add("hidden");
       $("submitButton").disabled = false;
@@ -254,6 +270,7 @@
     $("jobPercent").textContent = `${job.percent}%`;
     $("jobBar").value = job.percent;
     $("jobMessage").textContent = jobMessage(job);
+    $("jobSettings").textContent = `${job.settings?.voice || "Giọng mặc định"} · ${job.settings?.mix === "voiceover" ? "Voice-over" : "Lồng tiếng"}`;
     const active = ["queued", "running", "cancelling"].includes(job.status);
     $("cancelButton").classList.toggle("hidden", !active);
     $("retryButton").classList.toggle("hidden", !["failed", "cancelled"].includes(job.status));
@@ -319,7 +336,7 @@
       if (currentTerminal && ["queued", "running", "cancelling"].includes(payload.job.status)) return;
       state.job = payload.job;
       renderJob();
-      setConnection(state.health.auth_required && !state.key ? "Cần mã truy cập" : "Đã kết nối", "online");
+      setConnection("Đã kết nối", "online");
       if (!["queued", "running", "cancelling"].includes(state.job.status)) {
         clearInterval(state.poll);
         state.poll = null;
@@ -374,76 +391,12 @@
     state.polling = false;
     state.job = null;
     state.logSignature = "";
-    sessionStorage.removeItem("jellydub.jobId");
+    saveStorage("job", null);
     removeFile();
     $("jobCard").classList.add("hidden");
     $("uploadCard").classList.remove("hidden");
     showError($("formError"), "");
     loadHistory();
-  }
-
-  function openSettings(message = "") {
-    $("apiUrlLabel").classList.toggle("hidden", !!configured.apiUrl || !!configured.local);
-    $("apiUrl").value = state.base;
-    $("accessCode").value = state.key;
-    showError($("settingsError"), message);
-    if (!$("settingsDialog").open) $("settingsDialog").showModal();
-  }
-
-  async function saveSettings(event) {
-    event.preventDefault();
-    const base = $("apiUrl").value.trim().replace(/\/$/, "");
-    const key = $("accessCode").value;
-    if (base) {
-      try {
-        const url = new URL(base);
-        if (!["http:", "https:"].includes(url.protocol)) throw new Error();
-      } catch {
-        showError($("settingsError"), "Địa chỉ API phải bắt đầu bằng http:// hoặc https://.");
-        return;
-      }
-    }
-    const resumePolling = Boolean(state.poll);
-    state.generation += 1;
-    state.pollToken += 1;
-    clearInterval(state.poll);
-    state.poll = null;
-    state.polling = false;
-    $("saveSettings").disabled = true;
-    let health;
-    try {
-      health = await probeBackend(base, key);
-    } catch (error) {
-      showError($("settingsError"), error.message || "Không kết nối được API. Kiểm tra địa chỉ, mã truy cập và CORS.");
-      if (resumePolling) startPolling();
-      return;
-    } finally {
-      $("saveSettings").disabled = false;
-    }
-    state.base = base;
-    state.key = key;
-    state.health = health;
-    populateOptions();
-    setConnection("Đã kết nối", "online");
-    sessionStorage.setItem("jellydub.apiUrl", state.base);
-    sessionStorage.setItem("jellydub.accessCode", state.key);
-    $("settingsDialog").close();
-    await loadHistory();
-    showError($("formError"), "");
-
-    state.job = null;
-    $("jobCard").classList.add("hidden");
-    $("uploadCard").classList.remove("hidden");
-    const jobId = sessionStorage.getItem("jellydub.jobId");
-    if (jobId) {
-      try {
-        state.job = (await request(`/api/jobs/${encodeURIComponent(jobId)}`)).job;
-        renderJob();
-        if (["queued", "running", "cancelling"].includes(state.job.status)) startPolling();
-      } catch {
-        sessionStorage.removeItem("jellydub.jobId");
-      }
-    }
   }
 
   $("videoInput").addEventListener("change", (event) => selectFile(event.target.files[0]));
@@ -452,7 +405,7 @@
     $("retryButton").disabled = true;
     try {
       state.job = (await request(`/api/jobs/${state.job.id}/retry`, { method: "POST" })).job;
-      sessionStorage.setItem("jellydub.jobId", state.job.id);
+      saveStorage("job", state.job.id);
       renderJob();
       startPolling();
       loadHistory();
@@ -477,9 +430,8 @@
   $("uploadForm").addEventListener("submit", (event) => { event.preventDefault(); upload(event.currentTarget); });
   $("cancelButton").addEventListener("click", cancelJob);
   $("newJobButton").addEventListener("click", newJob);
-  $("settingsButton").addEventListener("click", () => openSettings());
-  $("closeSettings").addEventListener("click", () => $("settingsDialog").close());
-  $("settingsForm").addEventListener("submit", saveSettings);
+  $("reconnectButton").addEventListener("click", init);
+  $("voiceGender").addEventListener("change", populateVoices);
   for (const type of ["dragenter", "dragover"]) {
     $("dropzone").addEventListener(type, (event) => { event.preventDefault(); $("dropzone").classList.add("dragging"); });
   }
@@ -489,40 +441,40 @@
   $("dropzone").addEventListener("drop", (event) => selectFile(event.dataTransfer.files[0]));
 
   async function init() {
+    $("submitButton").disabled = true;
+    $("reconnectButton").disabled = true;
+    showError($("formError"), "");
     if (configured.hosted && !state.base) {
       setConnection("Chưa có dịch vụ xử lý", "offline");
-      $("submitButton").disabled = true;
-      showError($("formError"), "Giao diện đã sẵn sàng. Dịch vụ xử lý video chưa được kết nối.");
+      showError($("formError"), "Dịch vụ xử lý video chưa được kết nối. Vui lòng quay lại sau.");
+      $("reconnectButton").disabled = false;
       return;
     }
-    if (await loadHealth({ quiet: true })) {
-      if (state.health.auth_required) {
-        if (!state.key) {
-          openSettings("Máy chủ yêu cầu mã truy cập.");
-          return;
-        }
-        try {
-          await request("/api/auth");
-        } catch {
-          state.key = "";
-          sessionStorage.removeItem("jellydub.accessCode");
-          setConnection("Cần mã truy cập", "online");
-          openSettings("Mã truy cập không hợp lệ hoặc đã hết hạn.");
-          return;
-        }
-      }
+    try {
+      state.health = await request("/api/health");
+      if (!state.health.anonymous_sessions) throw new Error("Dịch vụ đang cập nhật phiên dùng tự động. Vui lòng thử lại sau.");
+      await ensureSession();
+      populateOptions();
+      setConnection("Đã kết nối", "online");
+      $("reconnectButton").classList.add("hidden");
+      if (state.health.ready === false) showError($("formError"), "Dịch vụ đang chuẩn bị thành phần xử lý. Vui lòng thử lại sau.");
       await loadHistory();
-      const jobId = sessionStorage.getItem("jellydub.jobId");
+      const jobId = readStorage("job");
       if (jobId) {
         try {
           state.job = (await request(`/api/jobs/${encodeURIComponent(jobId)}`)).job;
           renderJob();
           if (["queued", "running", "cancelling"].includes(state.job.status)) startPolling();
-        } catch { /* job expired or server restarted */ }
+        } catch { saveStorage("job", null); }
       }
-    } else {
-      if (configured.local) showError($("formError"), "Chưa kết nối được JellyDub. Mở lại backend rồi tải lại trang.");
-      else openSettings("Chưa kết nối được dịch vụ xử lý. Bấm Kết nối để thử lại; nếu trình duyệt hỏi quyền truy cập mạng, hãy chọn Cho phép.");
+    } catch (error) {
+      setConnection("Chưa kết nối", "offline");
+      $("reconnectButton").classList.remove("hidden");
+      showError($("formError"), error.message === "Failed to fetch"
+        ? "Không kết nối được dịch vụ. Bấm Kết nối lại; nếu trình duyệt hỏi quyền truy cập mạng, hãy chọn Cho phép."
+        : error.message || "Dịch vụ chưa sẵn sàng. Vui lòng thử lại.");
+    } finally {
+      $("reconnectButton").disabled = false;
     }
   }
   init();

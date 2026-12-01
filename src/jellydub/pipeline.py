@@ -365,7 +365,7 @@ def auto(video: Path, srt: Path | None, config: Config, report: Reporter = print
     """Transcribe English video and export Vietnamese MKV/SRT without review gates."""
     if srt is not None:
         raise JellyDubError("auto accepts only an English video; use dub for an external SRT")
-    config = replace(config, source_lang="auto", subs="auto", mix="dub-only",
+    config = replace(config, source_lang="auto", subs="auto", mix="voiceover" if config.mix == "voiceover" else "dub-only",
                      pipeline_mode="sequential", download=False, search_online=False,
                      fallback_voiceover=False)
     config.validate()
@@ -446,6 +446,8 @@ def auto(video: Path, srt: Path | None, config: Config, report: Reporter = print
             "source_language": source_language,
             "translation": "performed",
             "semantic_translation_verified": False,
+            "voice": run_config.voice,
+            "mix_mode": run_config.mix,
             "subtitle_qc": subtitle_qc,
             "pipeline_warnings": warnings,
             "outputs": media,
@@ -507,7 +509,7 @@ def _asr_subtitle(video: Path, config: Config, report: Reporter, *, on_region=No
         backend=config.asr_backend,
         beam_size=config.asr_beam_size,
         report=report, details=execution,
-        cache_dir=config.cache_dir / "asr-models",
+        cache_dir=(config.model_cache_dir or config.cache_dir) / "asr-models",
         language=None if config.source_lang == "auto" else config.source_lang,
         **({"python_executable": config.asr_python} if config.asr_backend == "genai" else {}),
         **({"on_region": lambda region: on_region(bounded(region))} if on_region is not None else {}),

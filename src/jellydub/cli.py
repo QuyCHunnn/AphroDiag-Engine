@@ -300,18 +300,20 @@ def preview(
 
 @app.command()
 def web(
-    host: Annotated[str, typer.Option(help="Interface to listen on; non-local hosts require JELLYDUB_API_KEY")] = "127.0.0.1",
+    host: Annotated[str, typer.Option(help="Interface to listen on; public hosts require allowed origins")] = "127.0.0.1",
     port: Annotated[int, typer.Option(min=0, max=65535)] = 8770,
     open_browser: Annotated[bool, typer.Option("--open", help="Open the web UI in a browser")] = False,
     data_dir: Annotated[Path | None, typer.Option(help="Upload/job storage directory")] = None,
     max_upload_mb: Annotated[int, typer.Option(min=1, help="Maximum video upload size in MiB")] = 2048,
     retention_hours: Annotated[float, typer.Option(min=1, help="Delete finished jobs after this many hours")] = 168,
     config: Annotated[Path | None, typer.Option(help="TOML configuration file")] = None,
+    public_access: Annotated[bool, typer.Option("--public/--private", help="Anonymous sessions with per-user limits")] = True,
 ):
     """Run the upload/progress/download web interface (no CLI needed by users)."""
     from .web.server import serve
     _run(lambda: serve(host, port, open_browser=open_browser, data_dir=data_dir,
-                       max_upload_mb=max_upload_mb, retention_hours=retention_hours, config_path=config))
+                       max_upload_mb=max_upload_mb, retention_hours=retention_hours, config_path=config,
+                       public_mode=public_access))
 
 
 @app.command()

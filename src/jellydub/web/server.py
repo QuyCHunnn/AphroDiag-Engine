@@ -8,6 +8,7 @@ from email.policy import default as email_policy
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hmac
 import importlib.util
+import ipaddress
 import json
 import logging
 import os
@@ -27,6 +28,8 @@ import webbrowser
 from .. import __version__
 from ..config import load_config
 from ..models import JellyDubError
+from .access import LimitExceeded, PublicAccess, PublicLimits
+from .voices import voice_catalog
 
 LOG = logging.getLogger(__name__)
 VIDEO_EXTENSIONS = {".mp4", ".mkv", ".mov", ".webm", ".avi", ".m4v"}
@@ -168,6 +171,9 @@ def parse_options(fields: dict[str, str], defaults=None) -> dict:
     voice = fields.get("voice", "").strip() or None
     if voice is not None and (len(voice) > 100 or "\x00" in voice):
         raise HTTPProblem(400, "Tên giọng đọc không hợp lệ")
+    mix = fields.get("mix", getattr(defaults, "mix", "dub-only"))
+    if mix not in {"dub-only", "voiceover"}:
+        raise HTTPProblem(400, "Chế độ âm thanh không được hỗ trợ")
     return {
         "tts": tts,
         "translator": translator,
@@ -176,6 +182,7 @@ def parse_options(fields: dict[str, str], defaults=None) -> dict:
         "asr_backend": asr_backend,
         "tts_precision": precision,
         "voice": voice,
+        "mix": mix,
         "tts_workers": 1,
         "mp4": _boolean(fields.get("mp4"), getattr(defaults, "mp4", False)),
         "audio": _boolean(fields.get("audio"), getattr(defaults, "audio", False)),
@@ -222,6 +229,7 @@ class Job:
     quality_status: str | None = None
     cancel_requested: bool = False
     process: subprocess.Popen | None = field(default=None, repr=False)
+    owner: str | None = None
 
     def public(self) -> dict:
         outputs = [{key: value for key, value in output.items() if key not in {"path", "token"}}
@@ -240,6 +248,7 @@ class Job:
             "started_at": self.started_at,
             "finished_at": self.finished_at,
             "quality_status": self.quality_status,
+            "settings": {"voice": self.options.get("voice"), "mix": self.options.get("mix", "dub-only")},
         }
 
 
@@ -247,7 +256,8 @@ class JobManager:
     """One queued pipeline process at a time; each job gets isolated output paths."""
 
     def __init__(self, data_dir: Path, *, max_upload_bytes: int, retention_hours: float,
-                 config_path: Path | None = None, max_active_jobs: int = 5):
+                 config_path: Path | None = None, max_active_jobs: int = 5,
+                 public_limits: PublicLimits | None = None):
         self.data_dir = data_dir.resolve()
         self.jobs_dir = self.data_dir / "jobs"
         self.uploads_dir = self.data_dir / "uploads"
@@ -256,16 +266,19 @@ class JobManager:
         self.max_upload_bytes = max_upload_bytes
         self.max_active_jobs = max_active_jobs
         self.retention_seconds = retention_hours * 3600
+        self.public_limits = public_limits
         self.config_path = config_path.resolve() if config_path else None
         self.defaults = load_config(self.config_path)
         cache_override = os.environ.get("JELLYDUB_CACHE_DIR")
         self.cache_dir = Path(cache_override).expanduser().resolve() if cache_override else self.defaults.cache_dir.resolve()
         self.jobs: dict[str, Job] = {}
         self.uploads_in_progress = 0
+        self.owner_uploads: dict[str, int] = {}
         self.lock = threading.Lock()
         self.queue: queue.Queue[str | None] = queue.Queue()
         self.stop_event = threading.Event()
         self.started = False
+        self.worker_thread: threading.Thread | None = None
         cutoff = time.time() - 3600
         for upload in self.uploads_dir.iterdir():
             if upload.is_file() and upload.stat().st_mtime < cutoff:
@@ -286,8 +299,8 @@ class JobManager:
                 video = Path(request["video"])
                 job = Job(directory.name, directory, video.name, request.get("options", {}),
                           request.get("created_at", directory.stat().st_ctime), status="failed", stage="failed",
-                          finished_at=time.time(), message="Job bị gián đoạn khi máy chủ khởi động lại",
-                          error="Chạy lại video để tiếp tục từ cache.")
+                          finished_at=directory.stat().st_mtime, message="Job bị gián đoạn khi máy chủ khởi động lại",
+                          error="Chạy lại video để tiếp tục từ cache.", owner=request.get("owner"))
                 result = None
                 events_path = directory / "events.jsonl"
                 if events_path.is_file():
@@ -319,6 +332,9 @@ class JobManager:
                         job.message, job.error = saved["message"], saved.get("error")
                         job.outputs = []
                     job.finished_at = saved.get("finished_at", job.finished_at)
+                if self._expired(job):
+                    shutil.rmtree(directory, ignore_errors=True)
+                    continue
                 with self.lock:
                     self.jobs[job.id] = job
             except Exception:
@@ -330,7 +346,8 @@ class JobManager:
         if self.started:
             return
         self.started = True
-        threading.Thread(target=self._work, name="jellydub-jobs", daemon=True).start()
+        self.worker_thread = threading.Thread(target=self._work, name="jellydub-jobs", daemon=True)
+        self.worker_thread.start()
         threading.Thread(target=self._reap, name="jellydub-cleanup", daemon=True).start()
 
     def shutdown(self) -> None:
@@ -341,7 +358,7 @@ class JobManager:
         for job in active:
             job.cancel_requested = True
             self._terminate(job, force=False)
-        worker = next((t for t in threading.enumerate() if t.name == "jellydub-jobs"), None)
+        worker = self.worker_thread
         if worker and worker is not threading.current_thread():
             worker.join(timeout=8)
         for job in active:
@@ -350,18 +367,32 @@ class JobManager:
     def _active_count(self) -> int:
         return sum(job.status in {"queued", "running", "cancelling"} for job in self.jobs.values())
 
-    def reserve_upload(self) -> bool:
+    def _owner_active(self, owner: str) -> int:
+        return sum(job.owner == owner and job.status in {"queued", "running", "cancelling"}
+                   for job in self.jobs.values()) + self.owner_uploads.get(owner, 0)
+
+    def reserve_upload(self, owner: str | None = None) -> bool:
         with self.lock:
             if self._active_count() + self.uploads_in_progress >= self.max_active_jobs:
                 return False
+            if owner and self.public_limits and self._owner_active(owner) >= self.public_limits.active_per_session:
+                return False
             self.uploads_in_progress += 1
+            if owner:
+                self.owner_uploads[owner] = self.owner_uploads.get(owner, 0) + 1
             return True
 
-    def release_upload(self) -> None:
+    def release_upload(self, owner: str | None = None) -> None:
         with self.lock:
             self.uploads_in_progress = max(0, self.uploads_in_progress - 1)
+            if owner:
+                count = self.owner_uploads.get(owner, 0) - 1
+                if count > 0:
+                    self.owner_uploads[owner] = count
+                else:
+                    self.owner_uploads.pop(owner, None)
 
-    def submit(self, upload: Path, original_name: str, options: dict) -> Job:
+    def submit(self, upload: Path, original_name: str, options: dict, *, owner: str | None = None) -> Job:
         job_id = secrets.token_hex(16)
         directory = self.jobs_dir / job_id
         directory.mkdir()
@@ -371,13 +402,15 @@ class JobManager:
             raise HTTPProblem(400, "Định dạng video không được hỗ trợ")
         video = directory / (safe_stem(original_name) + suffix)
         shutil.move(upload, video)
-        job = Job(job_id, directory, original_name, options, time.time())
+        job = Job(job_id, directory, original_name, options, time.time(), owner=owner)
         (directory / "request.json").write_text(json.dumps({
-            "video": str(video), "options": options, "created_at": job.created_at,
+            "video": str(video), "options": options, "created_at": job.created_at, "owner": owner,
         }), encoding="utf-8")
         with self.lock:
             active = sum(item.status in {"queued", "running", "cancelling"} for item in self.jobs.values())
-            if active >= self.max_active_jobs:
+            if (active >= self.max_active_jobs or (owner and self.public_limits and
+                    sum(item.owner == owner and item.status in {"queued", "running", "cancelling"}
+                        for item in self.jobs.values()) >= self.public_limits.active_per_session)):
                 shutil.rmtree(directory, ignore_errors=True)
                 raise HTTPProblem(429, "Hàng đợi đã đầy. Thử lại sau khi có job hoàn tất.")
             self.jobs[job_id] = job
@@ -388,9 +421,10 @@ class JobManager:
         with self.lock:
             return self.jobs.get(job_id)
 
-    def history(self) -> list[dict]:
+    def history(self, owner: str | None = None) -> list[dict]:
         with self.lock:
-            return [job.public() for job in sorted(self.jobs.values(), key=lambda job: job.created_at, reverse=True)][:100]
+            return [job.public() for job in sorted(self.jobs.values(), key=lambda job: job.created_at, reverse=True)
+                    if (owner is None or job.owner == owner) and not self._expired(job)][:100]
 
     def retry(self, job_id: str) -> Job:
         job = self.get(job_id)
@@ -404,6 +438,8 @@ class JobManager:
                 raise HTTPProblem(409, "Video đã được đưa vào hàng đợi.")
             if self._active_count() + self.uploads_in_progress >= self.max_active_jobs:
                 raise HTTPProblem(429, "Hàng đợi đã đầy. Hãy chờ công việc hiện tại hoàn tất.")
+            if job.owner and self.public_limits and self._owner_active(job.owner) >= self.public_limits.active_per_session:
+                raise HTTPProblem(429, "Bạn đã có video đang chờ hoặc đang xử lý. Hãy chờ hoàn tất.")
             # Preserve the input path/fingerprint so ASR and stage caches survive
             # retries. Never duplicate a multi-GB source just to retry a worker.
             (job.directory / "events.jsonl").write_text("", encoding="utf-8")
@@ -468,11 +504,14 @@ class JobManager:
         request = {
             "video": str(next(path for path in job.directory.iterdir() if path.suffix.lower() in VIDEO_EXTENSIONS)),
             "out_dir": str(job.directory / "output"),
-            "cache_dir": str(self.cache_dir),
+            "cache_dir": str(job.directory / "cache" if job.owner else self.cache_dir),
+            "model_cache_dir": str(self.cache_dir) if job.owner else None,
+            "max_video_seconds": self.public_limits.video_seconds if job.owner and self.public_limits else None,
             "config": str(self.config_path) if self.config_path else None,
             "options": job.options,
             "events": str(job.directory / "events.jsonl"),
             "created_at": job.created_at,
+            "owner": job.owner,
         }
         request_path = job.directory / "request.json"
         events_path = job.directory / "events.jsonl"
@@ -518,6 +557,10 @@ class JobManager:
         error = None
         cancel_started = None
         while True:
+            if (self.public_limits and job.owner and job.started_at is not None
+                    and time.time() - job.started_at > self.public_limits.runtime_seconds):
+                self._terminate(job, force=True)
+                return offset, None, "Video vượt quá thời gian xử lý cho phép. Hãy thử video ngắn hơn."
             with events_path.open("rb") as handle:
                 handle.seek(offset)
                 data = handle.read()
@@ -656,13 +699,16 @@ class JobManager:
             except OSError:
                 pass
 
+    def _expired(self, job: Job) -> bool:
+        retention = (self.public_limits.retention_hours * 3600
+                     if job.owner and self.public_limits else self.retention_seconds)
+        return (job.status in {"completed", "failed", "cancelled"} and job.finished_at is not None
+                and job.finished_at + retention < time.time())
+
     def _reap(self) -> None:
         while not self.stop_event.wait(60):
-            cutoff = time.time() - self.retention_seconds
             with self.lock:
-                stale = [job for job in self.jobs.values()
-                         if job.status in {"completed", "failed", "cancelled"}
-                         and job.finished_at is not None and job.finished_at < cutoff]
+                stale = [job for job in self.jobs.values() if self._expired(job)]
             for job in stale:
                 shutil.rmtree(job.directory, ignore_errors=True)
                 with self.lock:
@@ -675,6 +721,8 @@ class JobManager:
             tts.insert(0, "vieneu")
         if has_gemini:
             tts.append("gemini")
+        voices = voice_catalog()
+        ffmpeg_ready = bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
         return {
             "name": "JellyDub",
             "version": __version__,
@@ -683,6 +731,9 @@ class JobManager:
             "max_active_jobs": self.max_active_jobs,
             "extensions": sorted(VIDEO_EXTENSIONS),
             "capabilities": {"tts": tts, "translators": ["opus-mt", "gemini"] if has_gemini else ["opus-mt"]},
+            "voices": voices,
+            "ready": ffmpeg_ready and bool(voices) and all(importlib.util.find_spec(name) is not None
+                                                          for name in ("faster_whisper", "transformers")),
             "defaults": {
                 "tts": self.defaults.tts,
                 "translator": self.defaults.translator,
@@ -691,8 +742,9 @@ class JobManager:
                 "asr_backend": self.defaults.asr_backend,
                 "mp4": self.defaults.mp4,
                 "audio": self.defaults.audio,
+                "mix": self.defaults.mix if self.defaults.mix in {"dub-only", "voiceover"} else "dub-only",
             },
-            "ffmpeg": bool(shutil.which("ffmpeg") and shutil.which("ffprobe")),
+            "ffmpeg": ffmpeg_ready,
         }
 
 
@@ -700,7 +752,12 @@ class WebServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
-    def __init__(self, address, manager: JobManager, *, api_key: str | None, allowed_origins: list[str]):
+    def __init__(self, address, manager: JobManager, *, api_key: str | None, allowed_origins: list[str],
+                 public_mode: bool = False, trusted_proxies: list[str] | None = None):
+        if public_mode and "*" in allowed_origins:
+            raise ValueError("Public mode requires explicit allowed origins")
+        self.trusted_proxies = [ipaddress.ip_network(value) for value in (trusted_proxies or [])]
+        self.access = PublicAccess(manager.data_dir, manager.public_limits) if public_mode else None
         super().__init__(address, _handler)
         self.manager = manager
         self.api_key = api_key
@@ -834,6 +891,13 @@ class _handler(BaseHTTPRequestHandler):
         LOG.info("%s - %s", self.address_string(), fmt % args)  # never log download tokens
 
     def _check_local_request(self) -> None:
+        if self.state.access:
+            origin = self.headers.get("Origin")
+            scheme = "https" if self.headers.get("X-Forwarded-Proto") == "https" else "http"
+            own = f"{scheme}://{self.headers.get('Host', '')}"
+            if origin and origin not in self.state.allowed_origins and origin != own:
+                raise HTTPProblem(403, "Website này chưa được phép kết nối dịch vụ.")
+            return
         if self.state.api_key:
             return
         host = self.headers.get("Host", "")
@@ -895,6 +959,58 @@ class _handler(BaseHTTPRequestHandler):
         return (value.startswith("Bearer ")
                 and hmac.compare_digest(value[7:].encode("utf-8"), self.state.api_key.encode("utf-8")))
 
+    def _bearer(self) -> str:
+        value = self.headers.get("Authorization", "")
+        return value[7:] if value.startswith("Bearer ") else ""
+
+    def _principal(self) -> str | None:
+        if not self.state.access:
+            if not self._authorized():
+                raise HTTPProblem(401, "Cần mã truy cập hợp lệ")
+            return None
+        token = self._bearer()
+        if self.state.api_key and hmac.compare_digest(token.encode(), self.state.api_key.encode()):
+            return None  # Private operator key; never issued to anonymous browsers.
+        owner = self.state.access.verify_session(token)
+        if owner is None:
+            raise HTTPProblem(401, "Phiên dùng đã hết hạn. Tải lại trang để kết nối lại.")
+        return owner
+
+    def _client_ip(self) -> str:
+        peer = ipaddress.ip_address(self.client_address[0])
+        if not any(peer in network for network in self.state.trusted_proxies):
+            return str(peer)
+        forwarded = ",".join(self.headers.get_all("X-Forwarded-For", []))
+        if len(forwarded) <= 2048:
+            try:
+                chain = [ipaddress.ip_address(value.strip()) for value in forwarded.split(",") if value.strip()]
+                for address in reversed(chain):
+                    if not any(address in network for network in self.state.trusted_proxies):
+                        return str(address)
+            except ValueError:
+                pass
+        return str(peer)
+
+    def _owned_job(self, job_id: str, owner: str | None) -> Job:
+        job = self.state.manager.get(job_id) if JOB_ID.fullmatch(job_id) else None
+        if job is None or (owner is not None and job.owner != owner) or self.state.manager._expired(job):
+            raise HTTPProblem(404, "Không tìm thấy video hoặc video đã hết hạn lưu.")
+        return job
+
+    def _job_data(self, job: Job) -> dict:
+        data = job.public()
+        if self.state.access:
+            for output in data["outputs"]:
+                output["url"] = self.state.access.download(job.id, output["id"])
+        return data
+
+    def _attempt(self, owner: str | None) -> None:
+        if self.state.access and owner is not None:
+            try:
+                self.state.access.attempt(owner, self._client_ip())
+            except LimitExceeded as exc:
+                raise HTTPProblem(429, str(exc)) from exc
+
     def _route(self) -> tuple[str, dict[str, str]]:
         parsed = urlsplit(self.path)
         parts = [part for part in parsed.path.split("/") if part]
@@ -920,24 +1036,31 @@ class _handler(BaseHTTPRequestHandler):
             path, parts = self._route()
             if path == "/api/health":
                 health = self.state.manager.health()
-                health["auth_required"] = bool(self.state.api_key)
+                health["auth_required"] = bool(self.state.api_key) and not self.state.access
+                health["anonymous_sessions"] = self.state.access is not None
+                health["retention_hours"] = (self.state.access.limits.retention_hours if self.state.access
+                                             else self.state.manager.retention_seconds / 3600)
+                if self.state.access:
+                    health["public_limits"] = vars(self.state.access.limits)
                 health["local"] = self.state.local
                 self._json(200, health)
                 return
             is_download = len(parts) == 5 and parts[:2] == ["api", "jobs"] and parts[3] == "outputs"
-            if path.startswith("/api/") and not is_download and not self._authorized():
-                raise HTTPProblem(401, "Cần mã truy cập hợp lệ")
+            owner = self._principal() if path.startswith("/api/") and not is_download else None
             if path == "/api/auth":
                 self._json(200, {"ok": True})
                 return
             if path == "/api/jobs":
-                self._json(200, {"jobs": self.state.manager.history()})
+                jobs = self.state.manager.history(owner)
+                if self.state.access:
+                    for job in jobs:
+                        for output in job["outputs"]:
+                            output["url"] = self.state.access.download(job["id"], output["id"])
+                self._json(200, {"jobs": jobs})
                 return
             if parts[:2] == ["api", "jobs"] and len(parts) == 3:
-                job = self.state.manager.get(parts[2])
-                if job is None:
-                    raise HTTPProblem(404, "Không tìm thấy job")
-                self._json(200, {"job": job.public()})
+                job = self._owned_job(parts[2], owner)
+                self._json(200, {"job": self._job_data(job)})
                 return
             if is_download:
                 self._download(parts[2], parts[4])
@@ -957,29 +1080,50 @@ class _handler(BaseHTTPRequestHandler):
         try:
             self._check_local_request()
             path, parts = self._route()
-            if path.startswith("/api/") and not self._authorized():
-                raise HTTPProblem(401, "Cần mã truy cập hợp lệ")
+            if path == "/api/session" and self.state.access:
+                if self.headers.get("Content-Length", "0") != "0":
+                    raise HTTPProblem(400, "Yêu cầu phiên không nhận file hoặc nội dung.")
+                try:
+                    session = self.state.access.session(self._client_ip(), self._bearer())
+                except LimitExceeded as exc:
+                    raise HTTPProblem(429, str(exc)) from exc
+                self._json(200, session)
+                return
+            owner = self._principal() if path.startswith("/api/") else None
             if len(parts) == 4 and parts[:2] == ["api", "jobs"] and parts[3] == "retry":
                 if not JOB_ID.fullmatch(parts[2]):
                     raise HTTPProblem(404, "Không tìm thấy video")
-                self._json(202, {"job": self.state.manager.retry(parts[2]).public()})
+                self._owned_job(parts[2], owner)
+                self._attempt(owner)
+                self._json(202, {"job": self._job_data(self.state.manager.retry(parts[2]))})
                 return
             if path != "/api/jobs":
                 raise HTTPProblem(404, "Không tìm thấy API")
-            if not self.state.manager.reserve_upload():
-                raise HTTPProblem(429, "Hàng đợi đã đầy. Thử lại sau khi có job hoàn tất.")
+            if self.state.access and not self.state.manager.health()["ready"]:
+                raise HTTPProblem(503, "Dịch vụ đang chuẩn bị thành phần xử lý. Vui lòng thử lại sau.")
+            if not self.state.manager.reserve_upload(owner):
+                raise HTTPProblem(429, "Bạn đã có video đang xử lý hoặc hàng đợi đã đầy. Vui lòng chờ hoàn tất.")
             upload = None
             try:
+                self._attempt(owner)
+                if self.state.access and shutil.disk_usage(self.state.manager.data_dir).free < self.state.manager.max_upload_bytes * 4 + 1024**3:
+                    raise HTTPProblem(507, "Dịch vụ đang thiếu dung lượng. Vui lòng thử lại sau.")
                 upload, name, fields = _read_multipart(self, self.state.manager.uploads_dir,
                                                        self.state.manager.max_upload_bytes)
                 options = parse_options(fields, self.state.manager.defaults)
-                job = self.state.manager.submit(upload, name, options)
+                if self.state.access and owner:
+                    if options["voice"] and options["voice"] not in {voice["id"] for voice in voice_catalog()}:
+                        raise HTTPProblem(400, "Giọng đọc không còn khả dụng. Hãy tải lại trang và chọn giọng khác.")
+                    # Anonymous users cannot select larger models or paid providers.
+                    options.update(tts="vieneu", translator="opus-mt", asr_model="small", asr_device="cpu",
+                                   asr_backend="faster-whisper", tts_precision="fp32")
+                job = self.state.manager.submit(upload, name, options, owner=owner)
                 upload = None  # submit moved it into the job directory
-                self._json(202, {"job": job.public()})
+                self._json(202, {"job": self._job_data(job)})
             finally:
                 if upload is not None:
                     upload.unlink(missing_ok=True)
-                self.state.manager.release_upload()
+                self.state.manager.release_upload(owner)
         except HTTPProblem as exc:
             self._problem(exc)
         except (BrokenPipeError, ConnectionResetError):
@@ -992,14 +1136,14 @@ class _handler(BaseHTTPRequestHandler):
         try:
             self._check_local_request()
             path, parts = self._route()
-            if path.startswith("/api/") and not self._authorized():
-                raise HTTPProblem(401, "Cần mã truy cập hợp lệ")
+            owner = self._principal() if path.startswith("/api/") else None
             if len(parts) != 3 or parts[:2] != ["api", "jobs"]:
                 raise HTTPProblem(404, "Không tìm thấy API")
+            self._owned_job(parts[2], owner)
             job = self.state.manager.cancel(parts[2])
             if job is None:
                 raise HTTPProblem(404, "Không tìm thấy job")
-            self._json(200, {"job": job.public()})
+            self._json(200, {"job": self._job_data(job)})
         except HTTPProblem as exc:
             self._problem(exc)
         except Exception:
@@ -1033,7 +1177,16 @@ class _handler(BaseHTTPRequestHandler):
         output = next((item for item in job.outputs if item["id"] == output_id), None) if job else None
         token = parse_qs(urlsplit(self.path).query).get("token", [""])[0]
         token_ok = bool(token and output and hmac.compare_digest(token.encode("utf-8"), output["token"].encode("utf-8")))
-        if output is None or not (self._authorized() or token_ok):
+        authorized = self._authorized()
+        if self.state.access:
+            try:
+                owner = self._principal()
+                authorized = bool(job and (owner is None or owner == job.owner))
+            except HTTPProblem:
+                authorized = False
+            expiry = parse_qs(urlsplit(self.path).query).get("expires", [""])[0]
+            token_ok = self.state.access.verify_download(job_id, output_id, expiry, token)
+        if output is None or not (authorized or token_ok) or self.state.manager._expired(job):
             raise HTTPProblem(404, "Không tìm thấy file")
         source = output["path"]
         if not source.is_file() or not source.resolve().is_relative_to(job.directory.resolve()):
@@ -1059,7 +1212,7 @@ class _handler(BaseHTTPRequestHandler):
         content_type = {".mkv": "video/x-matroska", ".mp4": "video/mp4", ".mp3": "audio/mpeg",
                         ".srt": "application/x-subrip; charset=utf-8", ".json": "application/json; charset=utf-8"}[source.suffix]
         disposition = f"attachment; filename*=UTF-8''{quote(source.name)}"
-        extra = {"Content-Disposition": disposition, "Accept-Ranges": "bytes"}
+        extra = {"Content-Disposition": disposition, "Accept-Ranges": "bytes", "Cache-Control": "private, no-store"}
         if status == 206:
             extra["Content-Range"] = f"bytes {start}-{end}/{size}"
         self._headers(status, content_type, end - start + 1, extra=extra)
@@ -1077,29 +1230,45 @@ class _handler(BaseHTTPRequestHandler):
 def create_server(host: str, port: int, *, data_dir: Path | None = None,
                   max_upload_bytes: int = 2 * 1024**3, retention_hours: float = 168,
                   config_path: Path | None = None, api_key: str | None = None,
-                  allowed_origins: list[str] | None = None, max_active_jobs: int = 5) -> WebServer:
+                  allowed_origins: list[str] | None = None, max_active_jobs: int = 5,
+                  public_mode: bool = False, public_limits: PublicLimits | None = None,
+                  trusted_proxies: list[str] | None = None) -> WebServer:
     configure_ffmpeg()
+    limits = (public_limits or PublicLimits()) if public_mode else None
+    if limits:
+        max_upload_bytes = min(max_upload_bytes, limits.upload_bytes)
     manager = JobManager(data_dir or default_data_dir(), max_upload_bytes=max_upload_bytes,
                          retention_hours=retention_hours, config_path=config_path,
-                         max_active_jobs=max_active_jobs)
-    return WebServer((host, port), manager, api_key=api_key, allowed_origins=allowed_origins or [])
+                         max_active_jobs=max_active_jobs, public_limits=limits)
+    return WebServer((host, port), manager, api_key=api_key, allowed_origins=allowed_origins or [],
+                     public_mode=public_mode, trusted_proxies=trusted_proxies)
 
 
 def serve(host: str = "127.0.0.1", port: int = 8770, *, open_browser: bool = False,
           data_dir: Path | None = None, max_upload_mb: int = 2048, retention_hours: float = 168,
-          config_path: Path | None = None) -> None:
+          config_path: Path | None = None, public_mode: bool = True) -> None:
     local = host in {"127.0.0.1", "localhost", "::1"}
     api_key = os.environ.get("JELLYDUB_API_KEY")
-    if not local and not api_key:
+    if not local and not api_key and not public_mode:
         raise JellyDubError("Bind ngoài localhost cần đặt JELLYDUB_API_KEY")
     origins = [value.strip() for value in os.environ.get("JELLYDUB_ALLOWED_ORIGINS", "").split(",") if value.strip()]
+    if not local and public_mode and not origins:
+        raise JellyDubError("Public backend cần JELLYDUB_ALLOWED_ORIGINS chứa website được phép kết nối")
+    proxies = [value.strip() for value in os.environ.get("JELLYDUB_TRUSTED_PROXIES", "").split(",") if value.strip()]
+    try:
+        limits = PublicLimits(**{name: int(os.environ[f"JELLYDUB_PUBLIC_{name.upper()}"])
+                                 for name in PublicLimits.__dataclass_fields__
+                                 if f"JELLYDUB_PUBLIC_{name.upper()}" in os.environ})
+    except ValueError as exc:
+        raise JellyDubError("Giới hạn public phải là số nguyên dương") from exc
     try:
         max_active = max(1, int(os.environ.get("JELLYDUB_MAX_ACTIVE_JOBS", "5")))
     except ValueError as exc:
         raise JellyDubError("JELLYDUB_MAX_ACTIVE_JOBS phải là số nguyên dương") from exc
     server = create_server(host, port, data_dir=data_dir, max_upload_bytes=max_upload_mb * 1024**2,
                            retention_hours=retention_hours, config_path=config_path,
-                           api_key=api_key, allowed_origins=origins, max_active_jobs=max_active)
+                           api_key=api_key, allowed_origins=origins, max_active_jobs=max_active,
+                           public_mode=public_mode, public_limits=limits, trusted_proxies=proxies)
     actual = server.server_address[1]
     display_host = "127.0.0.1" if host == "0.0.0.0" else host
     url = f"http://{display_host}:{actual}"

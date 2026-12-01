@@ -41,6 +41,7 @@ class Config:
     subtitle_font: str = "DejaVu Sans"
     out_dir: Path | None = None
     cache_dir: Path = Path("~/.cache/jellydub")
+    model_cache_dir: Path | None = None
     audio_stream: int = 0
     fallback_voiceover: bool = False
     device: str = "auto"
@@ -134,6 +135,8 @@ class Config:
                     for k, v in self.subtitle_credentials_env.items())):
             raise JellyDubError("subtitle_credentials_env must map username/password/apikey to environment variable names")
         self.cache_dir = Path(self.cache_dir).expanduser()
+        if self.model_cache_dir is not None:
+            self.model_cache_dir = Path(self.model_cache_dir).expanduser()
         if self.out_dir is not None:
             self.out_dir = Path(self.out_dir).expanduser()
 

@@ -58,3 +58,16 @@ def test_worker_returns_user_error_event(tmp_path, monkeypatch):
     assert worker.run(request) == 1
     event = json.loads((tmp_path / "events.jsonl").read_text().splitlines()[-1])
     assert event == {"type": "error", "message": "Video không có track tiếng Anh"}
+
+
+def test_worker_rejects_long_video_before_loading_models(tmp_path,monkeypatch):
+    import jellydub.ffmpeg
+    request=_request(tmp_path)
+    data=json.loads(request.read_text())
+    data['max_video_seconds']=300
+    request.write_text(json.dumps(data))
+    monkeypatch.setattr(jellydub.ffmpeg,'duration',lambda path:301)
+    monkeypatch.setattr(worker.pipeline,'auto',lambda *a,**k:pytest.fail('long video must not load pipeline'))
+    assert worker.run(request)==1
+    event=json.loads((tmp_path/'events.jsonl').read_text().splitlines()[-1])
+    assert '5 phút' in event['message']

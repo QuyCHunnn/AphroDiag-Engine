@@ -24,6 +24,8 @@ uv run --no-sync jellydub web --open
 
 Mở `http://127.0.0.1:8770`, kéo-thả video và bấm **Tạo giọng Việt**. Giao diện hiển thị tiến độ, nhật ký, nút hủy và các file tải xuống. Không cần nhập lệnh cho từng video.
 
+Chọn **Nam/Nữ**, tên giọng, rồi chọn **Lồng tiếng** (chỉ giọng Việt) hoặc **Voice-over** (giữ tiếng gốc nhỏ). Phiên trình duyệt được tạo tự động, không cần mã truy cập; giữ cùng trình duyệt để xem lại lịch sử.
+
 Backend phục vụ luôn giao diện khi chạy localhost. Khi dùng Vercel Free, deploy thư mục `web` và cấu hình sẵn URL backend. Xem [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## 3. Chạy video bằng CLI

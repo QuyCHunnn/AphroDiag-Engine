@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -74,11 +75,22 @@ def run(request_path: Path) -> int:
         emit({"type": "progress", "message": _redact(message, paths)})
 
     try:
+        if request.get("max_video_seconds"):
+            from ..ffmpeg import duration
+            length = duration(video)
+            if not math.isfinite(length) or length <= 0:
+                raise JellyDubError("Không đọc được thời lượng video. Hãy chọn video khác.")
+            if length > request["max_video_seconds"]:
+                raise JellyDubError(f"Video dài hơn giới hạn {request['max_video_seconds'] // 60} phút.")
+        options = dict(request["options"])
+        if request.get("owner"):
+            options.update(device="cpu", tts_device="cpu", translate_device="cpu")
         settings = load_config(
             Path(request["config"]) if request.get("config") else None,
             out_dir=out_dir,
             cache_dir=cache_dir,
-            **request["options"],
+            model_cache_dir=Path(request["model_cache_dir"]) if request.get("model_cache_dir") else None,
+            **options,
         )
         outputs = pipeline.auto(video, None, settings, report=report)
         emit({

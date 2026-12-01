@@ -874,3 +874,20 @@ def test_generated_asr_timestamps_are_bounded_to_video(stages, monkeypatch):
     # Cache reuse cannot revive timestamps outside the video.
     monkeypatch.setattr(p, 'transcribe_video', lambda *a, **kw: pytest.fail('must reuse bounded cache'))
     assert p._asr_subtitle(video, config, messages.append)[0] == subtitle
+
+
+@pytest.mark.parametrize('mode',['dub-only','voiceover'])
+def test_auto_preserves_supported_audio_mode(stages,auto_transcript,monkeypatch,mode):
+    video,_,config,_=stages
+    config.mix=mode
+    seen=[]
+    def dub(source,subtitle,settings,report,**kwargs):
+        seen.append(settings.mix)
+        outputs=p.output_paths(source,settings.out_dir)
+        for path in outputs.values():
+            path.parent.mkdir(parents=True,exist_ok=True)
+            path.write_bytes(b'output')
+        return outputs
+    monkeypatch.setattr(p,'dub',dub)
+    p.auto(video,None,config,report=lambda message:None)
+    assert seen==[mode]
