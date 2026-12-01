@@ -123,6 +123,10 @@ def prepare_speech(cues, provider, plan_path=None):
         row = overrides.get(cue.index, {})
         if "text_sub" in row and row["text_sub"] != cue.text:
             raise JellyDubError(f"Speech plan subtitle mismatch at cue {cue.index}")
+        # Reviewed legacy overrides must not inherit an automatically inferred
+        # direction (which could conflict with their emotion/reference settings).
+        if "direction" not in row and any(k in row for k in ("emotion", "ref_audio", "text_tts")):
+            cue = replace(cue, direction=None)
         item = replace(cue, **{k: v for k, v in row.items() if k not in {"index", "text_sub"}})
         direction = None
         if item.direction is not None:
@@ -178,6 +182,18 @@ def prepare_speech(cues, provider, plan_path=None):
                 provider.speaker_styles[speaker] = "; ".join(filter(None, [provider.style, instruction]))
             elif provider.name not in {"vieneu", "voxcpm2", "gemini"} and instruction:
                 _notice(provider, cue.index, "direction", "This provider does not support acting directions; not applied.")
+            metadata = provider.speech_directions[cue.index]
+            fields = set(direction)
+            applied = fields if provider.name in {"gemini", "voxcpm2"} else set()
+            approximated = set()
+            if provider.name == "vieneu":
+                if "nonverbal" in fields and not any(n["cue_index"] == cue.index and n["field"] == "nonverbal"
+                                                     for n in getattr(provider, "speech_warnings", [])):
+                    applied.add("nonverbal")
+                if direction.get("pace", "").lower() in {"slow", "slowly", "chậm", "cham"}:
+                    approximated.add("pace")
+            metadata.update(applied=sorted(applied), approximated=sorted(approximated),
+                            unsupported=sorted(fields - applied - approximated), listening_verified=False)
         if direction is None and item.emotion and provider.name == "voxcpm2":
             text = f"({item.emotion}){text}"
         if direction is None and provider.name != "voxcpm2" and item.emotion and item.emotion not in {"neutral", "natural", "trung tính", "tự nhiên"} and not item.ref_audio and not tags:

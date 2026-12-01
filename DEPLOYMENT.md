@@ -25,6 +25,8 @@ Lồng tiếng chỉ giữ giọng Việt; voice-over giữ tiếng gốc ở m�
 Model tự tải khi cần ở lần xử lý đầu. Có lịch sử, hủy và thử lại; không có bước cài desktop riêng.
 Đóng tab không dừng backend. Ctrl+C trong cửa sổ backend để dừng ứng dụng.
 
+Chỉ dẫn cảm xúc/cách đọc được tạo bên trong engine, dùng chung cho `auto`, `dub`, `preview` và backend web. Mặc định dùng quy tắc local, không gọi API. Có thể chạy `jellydub web --config examples/speech-direction.toml` và chỉnh cấu hình mẫu để bật Gemini phân tích lời thoại cùng ngữ cảnh. Chế độ này cần khóa API và có thể phát sinh phí; không tự bật chỉ vì máy có khóa. Engine lưu `speech-direction.json` trong cache công việc, đồng thời đưa vào báo cáo kiểm tra của luồng `auto`. Báo cáo phân biệt chỉ dẫn gửi tới TTS, mô phỏng bằng dấu câu và không hỗ trợ; chưa xác nhận cảm xúc nghe được. Các luồng live/HLS cũ chưa tích hợp bước phân tích này.
+
 ## Vercel Free
 
 Deploy frontend lên Vercel; engine vẫn chạy ở backend riêng có HTTPS.

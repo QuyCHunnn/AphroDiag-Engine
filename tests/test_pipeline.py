@@ -810,6 +810,31 @@ def test_default_export_is_mkv_srt_from_lossless_mix(stages, monkeypatch):
     assert {path.suffix for path in config.out_dir.iterdir()} == {'.mkv', '.srt'}
 
 
+def test_auto_plans_directions_before_tts_and_reports_vieneu_limits(stages, auto_transcript, monkeypatch):
+    from jellydub.speech import prepare_speech
+    video, srt, config, _ = stages
+    cue = Cue(1, 1, 2, 'Thật sao?')
+    monkeypatch.setattr(p, 'parse_srt', lambda path: [cue])
+    monkeypatch.setattr(p, '_translated', lambda srt, *a: srt)
+    monkeypatch.setattr(p, 'probe', _auto_probe)
+    monkeypatch.setattr(p, 'get_provider', lambda *a, **kw: SimpleNamespace(name='vieneu', close=lambda: None))
+    seen = []
+    def synthesize(cues, provider, *args, **kwargs):
+        seen.extend(cues)
+        prepare_speech(cues, provider)
+        return [SynthResult(1, config.cache_dir.parent / 'clip.wav', 1)], []
+    monkeypatch.setattr(p, 'synthesize_cues', synthesize)
+    with pytest.warns(UserWarning, match='No direct VieNeu control'):
+        outputs = p.auto(video, None, config, report=lambda message: None)
+    data = json.loads(outputs['report'].read_text())['speech_direction']
+    assert seen[0].direction == {'ending': 'questioning'}
+    assert cue.direction is None
+    assert data['status'] == 'completed' and data['analysis'] == 'text_rules'
+    assert data['tts_directions']['1']['unsupported'] == ['ending']
+    assert data['tts_directions']['1']['applied'] == []
+    assert not data['listening_verified']
+
+
 def test_auto_keeps_report_internal_and_optional_exports_off(stages, auto_transcript, monkeypatch):
     video, srt, config, _ = stages
     monkeypatch.setattr(p, '_translated', lambda srt, *a: srt)

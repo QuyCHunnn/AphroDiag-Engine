@@ -273,15 +273,25 @@ def dub(video: Path, srt: Path | None, config: Config, report: Reporter = print,
     _inputs(video, srt, config)
     work = _work_dir(video, srt, config)
     outputs = output_paths(video, config.out_dir)
+    speech_path = work / "speech-direction.json"
     for key in ("audio", "mkv", "mp4"):
         if any(outputs[key].resolve() == p.resolve() for p in (video, srt)):
             raise JellyDubError(f"Refusing to overwrite source: {outputs[key]}")
+    if any(speech_path.resolve() == path.resolve() for path in (video, srt)):
+        raise JellyDubError(f"Refusing to overwrite source: {speech_path}")
     translated = _translated(srt, work, config, report)
     cues = parse_srt(translated)
     _publish_srt(translated, outputs["srt"], (video, original_srt or srt))
     total = duration(video)
     if any(c.start < 0 or c.end > total + 0.05 or c.end < c.start for c in cues):
         raise JellyDubError("Subtitle timestamps fall outside the video duration")
+    from .direction import direct_speech
+    report(f"Planning speech directions ({config.speech_direction})…")
+    cues, speech_manifest = direct_speech(cues, parse_srt(srt), mode=config.speech_direction,
+                                         model=config.speech_direction_model,
+                                         cache_dir=config.cache_dir / "directions")
+    speech_manifest.update(status="planned", provider=config.tts)
+    atomic_write_text(speech_path, json.dumps(speech_manifest, ensure_ascii=False, indent=2))
     options = tts_options(config, report=report)
     report(f"Synthesizing {len(cues)} subtitle segments ({config.tts})…")
     provider = get_provider(config.tts, **options)
@@ -289,11 +299,17 @@ def dub(video: Path, srt: Path | None, config: Config, report: Reporter = print,
         results, failures = synthesize_cues(cues, provider, config.cache_dir / "tts", speech_plan=config.speech_plan, workers=config.tts_workers,
                                           on_progress=lambda n, count: report(f"TTS {n}/{count}"))
     finally:
-        for notice in getattr(provider, "speech_warnings", []):
-            report(f"Warning: TTS cue {notice['cue_index']} {notice['field']}: {notice['detail']}")
-        if getattr(provider, "execution", {}).get("loaded"):
-            report(f"TTS execution: {provider.execution}")
-        provider.close()
+        try:
+            speech_manifest.update(status="synthesis_attempted",
+                                   tts_directions=getattr(provider, "speech_directions", {}),
+                                   warnings=getattr(provider, "speech_warnings", []))
+            atomic_write_text(speech_path, json.dumps(speech_manifest, ensure_ascii=False, indent=2))
+            for notice in getattr(provider, "speech_warnings", []):
+                report(f"Warning: TTS cue {notice['cue_index']} {notice['field']}: {notice['detail']}")
+            if getattr(provider, "execution", {}).get("loaded"):
+                report(f"TTS execution: {provider.execution}")
+        finally:
+            provider.close()
     if failures:
         for cue, error in failures:
             report(f"Warning: segment {cue.index} failed: {error}")
@@ -357,6 +373,9 @@ def dub(video: Path, srt: Path | None, config: Config, report: Reporter = print,
                         if k == "srt" or (k == "audio" and config.audio)
                         or (k == "mkv" and config.mkv) or (k == "mp4" and config.mp4)}
     primary = "mkv" if config.mkv else "mp4" if config.mp4 else "audio" if config.audio else "srt"
+    speech_manifest["status"] = "completed"
+    atomic_write_text(speech_path, json.dumps(speech_manifest, ensure_ascii=False, indent=2))
+    report(f"Speech direction report: {speech_path}")
     report(f"Done: {outputs[primary]}")
     return selected_outputs
 
@@ -385,6 +404,7 @@ def auto(video: Path, srt: Path | None, config: Config, report: Reporter = print
         report(message)
 
     selected = None
+    speech_path = None
     source_language = None
     transcribed = False
     try:
@@ -400,6 +420,7 @@ def auto(video: Path, srt: Path | None, config: Config, report: Reporter = print
         if source_language != "en":
             raise JellyDubError(f"auto accepts English video only; ASR detected {source_language!r}")
         run_config = replace(config, source_lang="en", mkv=True)
+        speech_path = _work_dir(video, selected, run_config) / "speech-direction.json"
         warning_handler = _WarningReporter(emit)
         logger = logging.getLogger()
         logger.addHandler(warning_handler)
@@ -448,6 +469,7 @@ def auto(video: Path, srt: Path | None, config: Config, report: Reporter = print
             "semantic_translation_verified": False,
             "voice": run_config.voice,
             "mix_mode": run_config.mix,
+            "speech_direction": json.loads(speech_path.read_text()) if speech_path.is_file() else None,
             "subtitle_qc": subtitle_qc,
             "pipeline_warnings": warnings,
             "outputs": media,
@@ -461,6 +483,7 @@ def auto(video: Path, srt: Path | None, config: Config, report: Reporter = print
             "subtitle_source": "asr",
             "source_language": source_language,
             "error": str(exc),
+            "speech_direction": json.loads(speech_path.read_text()) if speech_path and speech_path.is_file() else None,
             "pipeline_warnings": _pipeline_warnings(messages, asr=transcribed),
         }
         atomic_write_text(report_path, json.dumps(report_data, ensure_ascii=False, indent=2) + "\n")

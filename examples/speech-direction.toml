@@ -1,0 +1,17 @@
+[jellydub]
+# Shared by `auto`, `dub`, `preview`, and the Python web backend's `--config`.
+# local: conservative text rules, no API calls. off: no automatic directions.
+speech_direction = "local"
+
+# Opt in to AI context analysis by changing the value above to "gemini".
+# Requires GEMINI_API_KEY or GOOGLE_API_KEY; sends subtitle context externally
+# and may incur API fees. An API failure stops the job; it never silently
+# substitutes local rules. Optionally set speech_direction_model to an
+# available Gemini text model id. The default follows the existing translator.
+# speech_direction_model = "YOUR_AVAILABLE_GEMINI_TEXT_MODEL"
+
+# This controls planning, independently of TTS. VieNeu cannot apply general
+# emotion/emphasis/ending instructions. It supports specific nonverbal tokens;
+# slow pace is only a punctuation approximation. Gemini/VoxCPM2 forward acting
+# instructions to their models. Never treat forwarded controls as listening QA.
+# Reviewed `speech_plan` overrides take priority over automatic directions.

@@ -29,13 +29,17 @@ def create_preview(srt: Path, out_dir: Path, config: Config, *, start=0.0,
             for c in parse_srt(srt) if start <= c.start < start+seconds]
     if not any(_has_speakable_content(c.text) for c in cues):
         raise JellyDubError("No speech in the selected preview window")
+    from .direction import direct_speech
+    cues, direction_manifest = direct_speech(cues, cues, mode=config.speech_direction,
+                                           model=config.speech_direction_model,
+                                           cache_dir=config.cache_dir / "directions")
     out_dir.mkdir(parents=True, exist_ok=True)
     outputs = [out_dir / name for name in ("preview.wav", "preview.vi.srt", "review.json")]
     if srt.resolve() in [p.resolve() for p in outputs]:
         raise JellyDubError("Preview output would overwrite the input subtitle")
     # Invalidate an older review before starting potentially failing synthesis.
     manifest = {"status": "generating", "input_sha256": file_digest(srt),
-                "start": start, "requested_seconds": seconds}
+                "start": start, "requested_seconds": seconds, "speech_analysis": direction_manifest}
     if config.speech_plan:
         manifest["speech_plan"] = str(Path(config.speech_plan).expanduser().resolve())
         manifest["speech_plan_sha256"] = file_digest(Path(config.speech_plan).expanduser())

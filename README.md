@@ -26,6 +26,8 @@ Mở `http://127.0.0.1:8770`, kéo-thả video và bấm **Tạo giọng Việt*
 
 Chọn **Nam/Nữ**, tên giọng, rồi chọn **Lồng tiếng** (chỉ giọng Việt) hoặc **Voice-over** (giữ tiếng gốc nhỏ). Phiên trình duyệt được tạo tự động, không cần mã truy cập; giữ cùng trình duyệt để xem lại lịch sử.
 
+Engine tự tạo chỉ dẫn cách đọc trước TTS; web không cần nhập emotion. Mặc định `speech_direction = "local"` chỉ dùng dấu câu và chỉ dẫn sân khấu rõ ràng trong phụ đề, chưa phân tích cảm xúc từ âm thanh. Muốn AI phân tích ngữ cảnh từng câu, chọn `"gemini"` trong cấu hình engine và cấp `GEMINI_API_KEY` (có thể phát sinh phí API); xem [cấu hình mẫu](examples/speech-direction.toml). VieNeu không nhận trực tiếp emotion/nhấn giọng; engine ghi phần không hỗ trợ trong báo cáo, không tự đổi nhà cung cấp. Gemini/VoxCPM2 nhận chỉ dẫn nhưng vẫn cần nghe kiểm tra. Phụ đề và thời gian gốc được giữ nguyên.
+
 Backend phục vụ luôn giao diện khi chạy localhost. Khi dùng Vercel Free, deploy thư mục `web` và cấu hình sẵn URL backend. Xem [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ## 3. Chạy video bằng CLI

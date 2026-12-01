@@ -24,6 +24,8 @@ class Config:
     voxcpm2_binary: str | None = None
     voxcpm2_timeout: int = 600
     speech_plan: str | None = None
+    speech_direction: str = "local"
+    speech_direction_model: str | None = None
     tts_style: str = ""
     tts_workers: int = 4
     tts_blas_threads: int = 2
@@ -60,6 +62,7 @@ class Config:
     def validate(self) -> None:
         for key, choices in (("source_lang", {"auto", "en", "vi"}), ("tts", {"edge", "vieneu", "gemini", "voxcpm2"}),
                              ("pipeline_mode", {"sequential", "overlap"}),
+                             ("speech_direction", {"local", "gemini", "off"}),
                              ("tts_precision", {"fp32", "int8"}),
                              ("mix", {"dub-only", "voiceover", "replace"}),
                              ("translator", {"opus-mt", "agy", "agy-stream", "gemini"}),
@@ -106,6 +109,8 @@ class Config:
             raise JellyDubError("tts_model must be a nonempty string")
         if self.speech_plan is not None and (not isinstance(self.speech_plan, str) or not self.speech_plan.strip()):
             raise JellyDubError("speech_plan must be a nonempty JSON path")
+        if self.speech_direction_model is not None and (not isinstance(self.speech_direction_model, str) or not self.speech_direction_model.strip()):
+            raise JellyDubError("speech_direction_model must be a nonempty model id")
         if self.voxcpm2_binary is not None and (not isinstance(self.voxcpm2_binary, str) or not self.voxcpm2_binary.strip()):
             raise JellyDubError("voxcpm2_binary must be a nonempty executable path")
         if type(self.voxcpm2_timeout) is not int or self.voxcpm2_timeout < 1:
