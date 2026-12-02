@@ -96,6 +96,17 @@ def test_explicit_cpu_disables_both_gpu_paths(assets,tmp_path,monkeypatch):
     assert '--cpu' in calls[0] and calls[0][calls[0].index('--n-gpu-layers')+1]=='0'
 
 
+@pytest.mark.parametrize('vendor,backend', [('intel', 'OpenCL'), ('nvidia', 'CUDA0'), ('amd', 'HIP0')])
+def test_gpu_vendor_must_match_native_runtime(assets, tmp_path, monkeypatch, vendor, backend):
+    log = GPU_LOG.replace(b'OpenCL', backend.encode())
+    fake_process(monkeypatch, log=log)
+    VoxCPM2TTS(**assets, device='gpu', gpu_vendor=vendor).synthesize('Xin chào', tmp_path/'ok.wav')
+    wrong = 'intel' if vendor != 'intel' else 'nvidia'
+    with pytest.raises(TTSError, match='vendor mismatch'):
+        VoxCPM2TTS(**assets, device='gpu', gpu_vendor=wrong).synthesize('Xin chào', tmp_path/'bad.wav')
+    assert not (tmp_path/'bad.wav').exists()
+
+
 @pytest.mark.parametrize('payload',[b'broken wav',wav_bytes()[:-2]])
 def test_invalid_wav_is_not_published(assets,tmp_path,monkeypatch,payload):
     fake_process(monkeypatch,payload=payload)

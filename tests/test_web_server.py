@@ -125,8 +125,9 @@ def test_options_are_allowlisted():
     options = parse_options({"tts": "edge", "mp4": "true", "out_dir": "/etc", "voice": "A"})
     assert options["tts"] == "edge" and options["mp4"] is True
     assert "out_dir" not in options and "cache_dir" not in options
+    assert parse_options({}, Config(tts="voxcpm2"))["tts"] == "voxcpm2"
     with pytest.raises(Exception):
-        parse_options({"tts": "voxcpm2"})
+        parse_options({"voice": "Mai Anh"}, Config(tts="voxcpm2"))
     with pytest.raises(Exception):
         parse_options({"mp4": "maybe"})
 

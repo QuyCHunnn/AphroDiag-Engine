@@ -4,6 +4,8 @@ Chuyển video tiếng Anh thành video có giọng đọc và phụ đề tiế
 
 Frontend nằm trong `web/`, backend Python chạy riêng. Người dùng chọn video, giọng nam/nữ và chế độ lồng tiếng hoặc voice-over; có tiến độ, lịch sử, hủy và thử lại. Trang `/admin` quản lý provider, model và khóa API.
 
+TTS trên web hỗ trợ VieNeu hoặc VoxCPM2, người dùng chọn tại **Bộ tạo giọng** cho từng video. Trang `/admin` chỉ cấu hình model/runtime và API. VoxCPM2 cần binary GPU và model GGUF riêng; cách mount trong Docker ở [DEPLOYMENT.md](DEPLOYMENT.md).
+
 ## Backend GPU
 
 Chọn file theo GPU server, build context là root repo:

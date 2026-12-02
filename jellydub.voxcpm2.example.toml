@@ -2,7 +2,7 @@
 # Copy to tts.voxcpm2.toml and adjust paths for your machine.
 [jellydub]
 tts = "voxcpm2"
-tts_model = "models/voxcpm2"
+voxcpm2_model = "models/voxcpm2"
 voxcpm2_binary = "runtime/voxcpm2-build/bin/voxcpm2-cli"
 voxcpm2_timeout = 600
 tts_device = "gpu"

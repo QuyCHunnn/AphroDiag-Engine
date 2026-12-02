@@ -11,6 +11,7 @@ from jellydub.web.settings import ProviderSettings
 from jellydub.web.server import public_job_options
 from test_web_server import web_server, _request
 from test_public_web import public_server, session
+from test_tts_voxcpm2 import assets
 
 
 def admin(base, payload=None, token='secret', path='/api/admin/providers'):
@@ -153,3 +154,73 @@ def test_saved_policy_applies_to_local_uploads_too(web_server):
     assert job.options['translator']=='agy' and job.options['translator_model']=='host-model'
     assert job.options['asr_beam_size']==8 and job.options['asr_model']=='large-v3-turbo'
     assert job.options['asr_initial_prompt']=='Names from the video'
+
+
+def test_voxcpm2_admin_switch_upload_snapshot_and_restore(web_server, assets):
+    from jellydub.web.server import parse_options
+    base, server = web_server
+    payload = {'settings': {'tts': 'voxcpm2', 'tts_model': assets['model'],
+                           'voxcpm2_binary': assets['binary'], 'tts_device': 'gpu',
+                           'voxcpm2_timeout': 120, 'tts_style': 'Speak Vietnamese naturally.'}}
+    status, data = admin(base, payload)
+    assert status == 200 and data['tts']['provider'] == 'voxcpm2'
+    assert server.manager.voices() == []
+    health = server.manager.health()
+    assert 'voxcpm2' in health['capabilities']['tts']
+    assert assets['binary'] not in json.dumps(health)
+    options = parse_options({'tts_model': '/untrusted', 'voxcpm2_binary': '/untrusted'}, server.manager.defaults)
+    policy = public_job_options(options, server.manager.defaults)
+    assert policy['voice'] is None and policy['tts_model'] == assets['model']
+    assert policy['voxcpm2_binary'] == assets['binary'] and policy['voxcpm2_timeout'] == 120
+    restored = ProviderSettings(server.manager.provider_settings.path, Config())
+    assert restored.config().tts == 'voxcpm2'
+    assert admin(base, {'settings': {'tts': 'vieneu', 'tts_model': None}})[0] == 200
+    assert server.manager.defaults.tts == 'vieneu'
+    assert policy['tts'] == 'voxcpm2'  # A queued job keeps its provider snapshot.
+
+
+def test_voxcpm2_invalid_assets_do_not_replace_saved_settings(web_server, assets):
+    base, server = web_server
+    assert admin(base, {'settings': {'tts': 'vieneu'}})[0] == 200
+    store = server.manager.provider_settings
+    before = store.path.read_bytes()
+    for changes in ({'tts': 'voxcpm2'},
+                    {'tts': 'voxcpm2', 'tts_model': assets['model'], 'voxcpm2_binary': '/missing'},
+                    {'tts': 'voxcpm2', 'tts_model': assets['model'], 'voxcpm2_binary': assets['binary'],
+                     'voxcpm2_timeout': 0}):
+        assert admin(base, {'settings': changes})[0] == 400
+        assert store.path.read_bytes() == before
+
+
+def test_public_users_choose_tts_per_video_with_operator_owned_models(public_server, assets):
+    from test_web_server import _upload
+    from test_public_web import auth
+    base, server = public_server
+    settings = {'tts': 'vieneu', 'tts_model': 'operator-vieneu-model',
+                'voxcpm2_model': assets['model'], 'voxcpm2_binary': assets['binary']}
+    assert admin(base, {'settings': settings}, token='operator-secret')[0] == 200
+    jobs = []
+    for provider in ('voxcpm2', 'vieneu'):
+        token = session(base)
+        body, headers = _upload()
+        body = body.replace(b'\r\nedge\r\n', b'\r\n'+provider.encode()+b'\r\n')
+        headers.update(auth(token))
+        status, _, response = _request(base+'/api/jobs', method='POST', body=body, headers=headers)
+        assert status == 202, response
+        job = server.manager.get(json.loads(response)['job']['id'])
+        assert job.options['tts'] == provider
+        assert job.options['tts_model'] == (assets['model'] if provider == 'voxcpm2' else 'operator-vieneu-model')
+        assert job.public()['settings']['tts'] == provider
+        jobs.append(job)
+    assert server.manager.defaults.tts == 'vieneu'
+    assert jobs[0].options['tts'] == 'voxcpm2'
+
+
+def test_unconfigured_voxcpm2_rejected_without_moving_upload(public_server, tmp_path):
+    from jellydub.web.server import HTTPProblem
+    base, server = public_server
+    source = tmp_path/'untouched.mp4'; source.write_bytes(b'video')
+    before = set(server.manager.jobs_dir.iterdir())
+    with pytest.raises(HTTPProblem):
+        server.manager.submit(source, 'untouched.mp4', {'tts': 'voxcpm2'})
+    assert source.exists() and set(server.manager.jobs_dir.iterdir()) == before

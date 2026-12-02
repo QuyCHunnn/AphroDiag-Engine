@@ -10,7 +10,7 @@
 <body>
 <header class="topbar"><a class="brand" href="./">JellyDub <span class="admin-label">Quản trị</span></a><a href="./">Về trang tạo video</a></header>
 <main>
-  <div class="hero"><h1>Cấu hình engine</h1><p>Chọn bộ nhận dạng, bộ dịch và giọng đọc dùng cho các video mới.</p></div>
+  <div class="hero"><h1>Cấu hình engine</h1><p>Cấu hình provider, API, model và runtime của engine.</p></div>
   <section class="settings-section" aria-labelledby="connection-title">
     <div><h2 id="connection-title">Kết nối quản trị</h2><p>Người dùng trang tạo video không cần mã này. Mã quản trị chỉ được giữ trong bộ nhớ của tab.</p></div>
     <form id="connect-form" class="settings-panel">
@@ -40,8 +40,8 @@
       </div>
     </section>
     <section class="settings-section" aria-labelledby="tts-title">
-      <div><h2 id="tts-title">Tổng hợp giọng đọc</h2><p>Engine xử lý chỉ dẫn giọng đọc. Người dùng chọn giọng nam/nữ trên trang tạo video.</p></div>
-      <div class="settings-panel"><label for="tts">Provider TTS</label><select id="tts" name="tts"><option value="vieneu">VieNeu · local</option><option value="edge">Edge TTS · online</option><option value="gemini">Gemini TTS · API</option></select><label for="tts-model">Model TTS <span class="optional">· không bắt buộc</span></label><input id="tts-model" name="tts_model" spellcheck="false"><label for="tts-device">Thiết bị TTS local</label><select id="tts-device" name="tts_device"><option value="cpu">CPU</option><option value="auto">Tự chọn</option><option value="cuda">NVIDIA CUDA / AMD ROCm</option><option value="gpu">Intel OpenVINO GPU</option></select><p class="help">Intel dùng OpenVINO cho các graph TTS/codec; NVIDIA và AMD dùng PyTorch. Bản bắt buộc GPU từ chối CPU hoặc thiết bị không tương thích.</p></div>
+      <div><h2 id="tts-title">Tổng hợp giọng đọc</h2><p>Cấu hình model và runtime tại backend. Người dùng tự chọn VieNeu hoặc VoxCPM2 khi tạo video.</p></div>
+      <div class="settings-panel"><label for="tts-model">Model VieNeu <span class="optional">· không bắt buộc</span></label><input id="tts-model" name="tts_model" spellcheck="false" aria-describedby="tts-model-help"><p class="help" id="tts-model-help"></p><div id="voxcpm2-fields"><label for="voxcpm2-model">Thư mục model VoxCPM2</label><input id="voxcpm2-model" name="voxcpm2_model" spellcheck="false" placeholder="/var/lib/jellydub/voxcpm2-models"><p class="help">Chứa đúng một BaseLM GGUF và một Acoustic GGUF. Để trống nếu chưa dùng VoxCPM2.</p><label for="voxcpm2-binary">Đường dẫn VoxCPM2 CLI</label><input id="voxcpm2-binary" name="voxcpm2_binary" spellcheck="false" placeholder="/opt/voxcpm2/bin/voxcpm2-cli"><label for="voxcpm2-timeout">Thời gian tối đa mỗi câu (giây)</label><input id="voxcpm2-timeout" name="voxcpm2_timeout" type="number" min="1" step="1" value="600"><label for="tts-style">Mô tả giọng đọc</label><input id="tts-style" name="tts_style" spellcheck="false" placeholder="Speak Vietnamese naturally."><p class="help">VoxCPM2 tạo giọng theo mô tả, không dùng danh sách giọng nam/nữ của VieNeu. Đường dẫn nằm trên backend; cần binary GPU tương thích và model GGUF.</p></div><label for="tts-device">Thiết bị TTS local</label><select id="tts-device" name="tts_device"><option value="cpu">CPU</option><option value="auto">Tự chọn</option><option value="cuda">NVIDIA CUDA / AMD ROCm</option><option value="gpu">Intel OpenVINO GPU</option></select><p class="help">VieNeu dùng OpenVINO trên Intel, PyTorch trên NVIDIA/AMD. VoxCPM2 dùng binary riêng: OpenCL trên Intel, CUDA trên NVIDIA, HIP/ROCm trên AMD. Bản bắt buộc GPU từ chối CPU hoặc thiết bị không tương thích.</p></div>
     </section>
     <section class="settings-section" aria-labelledby="keys-title">
       <div><h2 id="keys-title">Khóa Gemini</h2><p>Dùng chung cho dịch thuật và Gemini TTS. Khóa lưu tại backend, không gửi lại cho trình duyệt.</p></div>

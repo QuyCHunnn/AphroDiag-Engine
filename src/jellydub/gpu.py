@@ -15,8 +15,8 @@ def validate_policy(config):
             raise JellyDubError(f"GPU required: {stage}=cpu is forbidden")
     if config.video_encoder == "libx264":
         raise JellyDubError("GPU required: select auto, h264_nvenc or h264_vaapi")
-    if config.tts != "vieneu" or config.tts_precision != "fp32" or config.reference:
-        raise JellyDubError("GPU deployment requires VieNeu fp32 preset voices; reference cloning is not GPU verified")
+    if config.tts not in {"vieneu", "voxcpm2"} or config.tts_precision != "fp32" or config.reference:
+        raise JellyDubError("GPU deployment requires VieNeu or VoxCPM2 fp32; reference cloning is not GPU verified")
     if config.mix == "replace":
         raise JellyDubError("GPU deployment does not support CPU background separation")
     if config.gpu_vendor != "auto":

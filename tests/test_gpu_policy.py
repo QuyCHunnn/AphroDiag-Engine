@@ -53,6 +53,20 @@ def test_no_device_and_wrong_vendor_fail_closed(monkeypatch):
         gpu.prepare_config(strict())
 
 
+@pytest.mark.parametrize('vendor,device,backend', [('intel', 'gpu', 'openvino'),
+                                                 ('nvidia', 'cuda', 'faster-whisper'),
+                                                 ('amd', 'cuda', 'transformers')])
+def test_strict_voxcpm2_uses_native_vendor_backend(vendor, device, backend):
+    from jellydub.pipeline import tts_options
+    config = Config(gpu_required=True, tts='voxcpm2', gpu_vendor=vendor, asr_backend=backend,
+                    asr_device=device, tts_device=device, translate_device=device,
+                    video_encoder='h264_nvenc' if vendor == 'nvidia' else 'h264_vaapi')
+    config.validate()
+    options = tts_options(config)
+    assert options['gpu_vendor'] == vendor
+    assert options['device'] == ('gpu' if vendor == 'amd' else device)
+
+
 @pytest.mark.parametrize('options', [
     {'tts_device': 'cpu'}, {'asr_device': 'cpu'}, {'translate_device': 'cpu'},
     {'tts_precision': 'int8'}, {'reference': ['voice.wav']}, {'mix': 'replace'},

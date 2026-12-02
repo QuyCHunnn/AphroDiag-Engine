@@ -30,7 +30,7 @@ from ..config import load_config
 from ..models import JellyDubError
 from .access import LimitExceeded, PublicAccess, PublicLimits
 from .voices import voice_catalog
-from .settings import ProviderSettings, FIELDS
+from .settings import ProviderSettings, FIELDS, tts_config
 
 LOG = logging.getLogger(__name__)
 VIDEO_EXTENSIONS = {".mp4", ".mkv", ".mov", ".webm", ".avi", ".m4v"}
@@ -151,13 +151,13 @@ def parse_options(fields: dict[str, str], defaults=None) -> dict:
     configured_translator = getattr(defaults, "translator", "opus-mt")
     configured_model = getattr(defaults, "asr_model", "small")
     configured_backend = getattr(defaults, "asr_backend", "auto")
-    tts = fields.get("tts", configured_tts if configured_tts in {"vieneu", "edge", "gemini"} else "vieneu")
+    tts = fields.get("tts", configured_tts if configured_tts in {"vieneu", "edge", "gemini", "voxcpm2"} else "vieneu")
     translator = fields.get("translator", configured_translator if configured_translator in {"opus-mt", "gemini"} else "opus-mt")
     asr_model = fields.get("asr_model", configured_model if configured_model in ASR_MODELS else "small")
     asr_device = fields.get("asr_device", getattr(defaults, "asr_device", "auto"))
     asr_backend = fields.get("asr_backend", configured_backend if configured_backend in {"auto", "faster-whisper", "openvino", "transformers"} else "auto")
     precision = fields.get("tts_precision", getattr(defaults, "tts_precision", "fp32"))
-    if tts not in {"vieneu", "edge", "gemini"}:
+    if tts not in {"vieneu", "edge", "gemini", "voxcpm2"}:
         raise HTTPProblem(400, "Giọng đọc không được hỗ trợ")
     if translator not in {"opus-mt", "gemini"}:
         raise HTTPProblem(400, "Bộ dịch không được hỗ trợ")
@@ -172,6 +172,8 @@ def parse_options(fields: dict[str, str], defaults=None) -> dict:
     voice = fields.get("voice", "").strip() or None
     if voice is not None and (len(voice) > 100 or "\x00" in voice):
         raise HTTPProblem(400, "Tên giọng đọc không hợp lệ")
+    if tts == "voxcpm2" and voice is not None:
+        raise HTTPProblem(400, "VoxCPM2 không dùng giọng đặt sẵn. Hãy tải lại trang.")
     mix = fields.get("mix", getattr(defaults, "mix", "dub-only"))
     if mix not in {"dub-only", "voiceover"}:
         raise HTTPProblem(400, "Chế độ âm thanh không được hỗ trợ")
@@ -192,7 +194,14 @@ def parse_options(fields: dict[str, str], defaults=None) -> dict:
 
 def public_job_options(options: dict, defaults) -> dict:
     """Keep voice/mix choices while applying the operator's execution policy."""
+    selected = options.get("tts", defaults.tts)
+    if defaults.tts in {"vieneu", "voxcpm2"} and selected in {"vieneu", "voxcpm2"}:
+        try:
+            defaults = tts_config(defaults, selected)
+        except (JellyDubError, ValueError):
+            raise HTTPProblem(400, "Bộ tạo giọng chưa sẵn sàng. Hãy tải lại trang và chọn bộ khác.") from None
     return {**options, **{name: getattr(defaults, name) for name in FIELDS},
+            "voice": None if defaults.tts == "voxcpm2" else options.get("voice"),
             "tts": defaults.tts, "translator": defaults.translator,
             "asr_model": defaults.asr_model, "asr_device": defaults.asr_device,
             "asr_backend": defaults.asr_backend, "device": defaults.device,
@@ -262,7 +271,7 @@ class Job:
             "started_at": self.started_at,
             "finished_at": self.finished_at,
             "quality_status": self.quality_status,
-            "settings": {"voice": self.options.get("voice"), "mix": self.options.get("mix", "dub-only")},
+            "settings": {"tts": self.options.get("tts"), "voice": self.options.get("voice"), "mix": self.options.get("mix", "dub-only")},
         }
 
 
@@ -409,6 +418,9 @@ class JobManager:
                     self.owner_uploads.pop(owner, None)
 
     def submit(self, upload: Path, original_name: str, options: dict, *, owner: str | None = None) -> Job:
+        with self.provider_settings.lock:
+            options = public_job_options(options, self.defaults)
+            secret_environment = self.provider_settings.environment()
         job_id = secrets.token_hex(16)
         directory = self.jobs_dir / job_id
         directory.mkdir()
@@ -418,10 +430,8 @@ class JobManager:
             raise HTTPProblem(400, "Định dạng video không được hỗ trợ")
         video = directory / (safe_stem(original_name) + suffix)
         shutil.move(upload, video)
-        with self.provider_settings.lock:
-            options = public_job_options(options, self.defaults)
-            job = Job(job_id, directory, original_name, options, time.time(), owner=owner,
-                      secret_environment=self.provider_settings.environment())
+        job = Job(job_id, directory, original_name, options, time.time(), owner=owner,
+                  secret_environment=secret_environment)
         (directory / "request.json").write_text(json.dumps({
             "video": str(video), "options": options, "created_at": job.created_at, "owner": owner,
         }), encoding="utf-8")
@@ -738,11 +748,14 @@ class JobManager:
                 with self.lock:
                     self.jobs.pop(job.id, None)
 
-    def voices(self):
-        if self.defaults.tts == "edge":
+    def voices(self, provider=None):
+        provider = provider or self.defaults.tts
+        if provider == "voxcpm2":
+            return []
+        if provider == "edge":
             return [{"id": "vi-VN-NamMinhNeural", "name": "Nam Minh", "gender": "male", "description": "Edge TTS"},
                     {"id": "vi-VN-HoaiMyNeural", "name": "Hoài My", "gender": "female", "description": "Edge TTS"}]
-        if self.defaults.tts == "gemini":
+        if provider == "gemini":
             return [{"id": "Charon", "name": "Charon", "gender": "male", "description": "Gemini TTS"},
                     {"id": "Kore", "name": "Kore", "gender": "female", "description": "Gemini TTS"}]
         return voice_catalog()
@@ -755,6 +768,14 @@ class JobManager:
             tts.insert(0, "vieneu")
         if has_gemini:
             tts.append("gemini")
+        if self.defaults.tts in {"vieneu", "voxcpm2"}:
+            try:
+                tts_config(self.defaults, "voxcpm2")
+                tts.append("voxcpm2")
+            except (JellyDubError, ValueError):
+                pass
+        candidates = ("vieneu", "voxcpm2") if self.defaults.tts in {"vieneu", "voxcpm2"} else (self.defaults.tts,)
+        user_tts = [name for name in candidates if name in tts and (name == "voxcpm2" or self.voices(name))]
         translators = ["opus-mt"]
         if has_gemini:
             translators.append("gemini")
@@ -774,7 +795,9 @@ class JobManager:
             "extensions": sorted(VIDEO_EXTENSIONS),
             "capabilities": {"tts": tts, "translators": translators},
             "voices": voices,
-            "ready": self.defaults.tts in tts and translator_ready and ffmpeg_ready and bool(voices) and all(importlib.util.find_spec(name) is not None
+            "tts_choices": user_tts,
+            "voices_by_tts": {name: self.voices(name) for name in user_tts},
+            "ready": bool(user_tts) and translator_ready and ffmpeg_ready and all(importlib.util.find_spec(name) is not None
                                                           for name in ("faster_whisper", "transformers")),
             "defaults": {
                 "tts": self.defaults.tts,
@@ -1232,7 +1255,8 @@ class _handler(BaseHTTPRequestHandler):
                                                        self.state.manager.max_upload_bytes)
                 options = parse_options(fields, self.state.manager.defaults)
                 if self.state.access and owner:
-                    if options["voice"] and options["voice"] not in {voice["id"] for voice in self.state.manager.voices()}:
+                    provider = options["tts"] if options["tts"] in {"vieneu", "voxcpm2"} else self.state.manager.defaults.tts
+                    if options["voice"] and options["voice"] not in {voice["id"] for voice in self.state.manager.voices(provider)}:
                         raise HTTPProblem(400, "Giọng đọc không còn khả dụng. Hãy tải lại trang và chọn giọng khác.")
                     options = public_job_options(options, self.state.manager.defaults)
                 job = self.state.manager.submit(upload, name, options, owner=owner)

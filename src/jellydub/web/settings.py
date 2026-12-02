@@ -10,8 +10,29 @@ from ..config import Config
 from ..models import JellyDubError
 
 FIELDS = ("asr_model", "asr_backend", "asr_device", "asr_beam_size", "asr_initial_prompt",
-          "translator", "translator_model", "translator_base_url", "translate_device", "tts", "tts_model", "tts_device")
+          "translator", "translator_model", "translator_base_url", "translate_device", "tts", "tts_model", "tts_device",
+          "voxcpm2_binary", "voxcpm2_model", "voxcpm2_timeout", "tts_style")
 SECRETS = {"gemini_api_key": "GEMINI_API_KEY", "agent_api_key": "JELLYDUB_AGENT_API_KEY"}
+
+
+def tts_config(defaults, provider):
+    """Select only the provider; all model/runtime settings remain operator-owned."""
+    model = defaults.tts_model if defaults.tts != "voxcpm2" or defaults.voxcpm2_model else None
+    if provider == "voxcpm2":
+        model = defaults.voxcpm2_model or (defaults.tts_model if defaults.tts == provider else None)
+    config = replace(defaults, tts=provider, tts_model=model,
+                     voice=None if provider == "voxcpm2" else defaults.voice,
+                     speaker_voices={} if provider == "voxcpm2" else defaults.speaker_voices)
+    config.validate()
+    if provider == "voxcpm2":
+        from ..tts.voxcpm2 import VoxCPM2TTS
+        from ..tts.base import TTSError
+        try:
+            VoxCPM2TTS(model=model, binary=config.voxcpm2_binary,
+                       device=config.tts_device or config.device, timeout=config.voxcpm2_timeout)
+        except TTSError as exc:
+            raise JellyDubError(str(exc)) from exc
+    return config
 
 
 class ProviderSettings:
@@ -23,6 +44,9 @@ class ProviderSettings:
             saved = json.loads(path.read_text(encoding="utf-8"))
             self.values = saved["settings"]
             self.secrets = saved["secrets"]
+            if self.values.get("tts") == "voxcpm2" and not self.values.get("voxcpm2_model"):
+                self.values["voxcpm2_model"] = self.values.get("tts_model")
+                self.values["tts_model"] = None
             self._validate({"settings": self.values})
             if set(self.secrets) - set(SECRETS):
                 raise JellyDubError("Unknown provider credential in settings file")
@@ -46,7 +70,7 @@ class ProviderSettings:
             return {"settings": {name: getattr(config, name) for name in FIELDS},
                     "credentials": {name: bool(self.secrets.get(name, os.environ.get(env) or (os.environ.get("GOOGLE_API_KEY") if name == "gemini_api_key" else None)))
                                     for name, env in SECRETS.items()},
-                    "tts": {"provider": config.tts, "model": config.tts_model},
+                    "tts": {"provider": config.tts, "model": (config.voxcpm2_model or config.tts_model) if config.tts == "voxcpm2" else config.tts_model},
                     "protocol": "openai-compatible chat/completions; company API not verified"}
 
     def _validate(self, payload):
@@ -60,8 +84,8 @@ class ProviderSettings:
         values = {**self.values, **changes}
         config = replace(self.baseline, **values)
         config.validate()
-        if config.tts not in {"vieneu", "edge", "gemini"}:
-            raise JellyDubError("Web voice presets support VieNeu, Edge or Gemini")
+        if config.tts == "voxcpm2" or config.voxcpm2_model:
+            tts_config(config, "voxcpm2")
         if config.asr_backend == "genai" or config.asr_beam_size > 20:
             raise JellyDubError("Use auto, openvino, faster-whisper or transformers; beam size must be 1–20")
         if config.translator == "openai-compatible" and (not config.translator_base_url or not config.translator_model):

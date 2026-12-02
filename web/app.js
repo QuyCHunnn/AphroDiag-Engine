@@ -102,7 +102,18 @@
     $("privacyText").textContent = local
       ? "Video được xử lý trên máy này."
       : "Video được tải lên và xử lý tại máy chủ JellyDub.";
+    const providers = state.health.tts_choices || [state.health.defaults?.tts || "vieneu"];
+    const currentTTS = $("tts").value;
+    $("tts").replaceChildren();
+    for (const provider of providers) {
+      const option = document.createElement("option");
+      option.value = provider;
+      option.textContent = {vieneu: "VieNeu", voxcpm2: "VoxCPM2", edge: "Edge TTS", gemini: "Gemini TTS"}[provider] || provider;
+      $("tts").append(option);
+    }
+    $("tts").value = providers.includes(currentTTS) ? currentTTS : (providers.includes(state.health.defaults?.tts) ? state.health.defaults.tts : providers[0]);
     populateVoices();
+    $("mp4").checked = state.health.defaults?.mp4 ?? true;
     $("fileLimit").textContent = `Tối đa ${formatBytes(state.health.max_upload_bytes || 2 * 1024 ** 3)}`;
     const limits = state.health.public_limits;
     $("usageLimits").textContent = limits
@@ -115,8 +126,13 @@
   }
 
   function populateVoices() {
+    const provider = $("tts").value;
+    const vox = provider === "voxcpm2";
+    $("voiceGenderLabel").hidden = vox;
+    $("voiceLabel").hidden = vox;
+    $("voice").disabled = vox;
     const current = $("voice").value;
-    const choices = (state.health?.voices || []).filter(voice => voice.gender === $("voiceGender").value);
+    const choices = (state.health?.voices_by_tts?.[provider] || state.health?.voices || []).filter(voice => voice.gender === $("voiceGender").value);
     $("voice").replaceChildren();
     for (const voice of choices) {
       const option = document.createElement("option");
@@ -289,7 +305,7 @@
     $("jobPercent").textContent = `${job.percent}%`;
     $("jobBar").value = job.percent;
     $("jobMessage").textContent = jobMessage(job);
-    $("jobSettings").textContent = `${job.settings?.voice || "Giọng mặc định"} · ${job.settings?.mix === "voiceover" ? "Voice-over" : "Lồng tiếng"}`;
+    $("jobSettings").textContent = `${job.settings?.tts === "voxcpm2" ? "VoxCPM2" : job.settings?.voice || "Giọng mặc định"} · ${job.settings?.mix === "voiceover" ? "Voice-over" : "Lồng tiếng"}`;
     const active = ["queued", "running", "cancelling"].includes(job.status);
     $("cancelButton").classList.toggle("hidden", !active);
     $("retryButton").classList.toggle("hidden", !["failed", "cancelled"].includes(job.status));
@@ -451,6 +467,7 @@
   $("newJobButton").addEventListener("click", newJob);
   $("reconnectButton").addEventListener("click", init);
   $("voiceGender").addEventListener("change", populateVoices);
+  $("tts").addEventListener("change", populateVoices);
   for (const type of ["dragenter", "dragover"]) {
     $("dropzone").addEventListener(type, (event) => { event.preventDefault(); $("dropzone").classList.add("dragging"); });
   }

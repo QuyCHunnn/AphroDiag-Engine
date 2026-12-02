@@ -1,0 +1,16 @@
+# Merge after the GPU vendor file: -f docker-compose.intel.yml -f docker-compose.voxcpm2.yml
+services:
+  backend:
+    volumes:
+      - type: bind
+        source: ${VOXCPM2_RUNTIME_DIR:?Set directory containing bin/voxcpm2-cli and its shared libraries}
+        target: /opt/voxcpm2
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${VOXCPM2_MODEL_DIR:?Set directory containing BaseLM and Acoustic GGUF files}
+        target: /var/lib/jellydub/voxcpm2-models
+        read_only: true
+        bind:
+          create_host_path: false

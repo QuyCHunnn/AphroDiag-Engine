@@ -21,6 +21,7 @@ function setDirty(value) {
   $("save-state").textContent = value ? "Có thay đổi chưa lưu." : "Cấu hình đã lưu. Video đang chạy giữ cấu hình cũ.";
 }
 function providerFields() {
+  $("tts-model-help").textContent = "Để trống để dùng model VieNeu mặc định.";
   const provider = form.elements.translator.value;
   $("agent-fields").hidden = provider !== "openai-compatible";
   $("provider-url").required = provider === "openai-compatible";
@@ -105,7 +106,8 @@ form.addEventListener("submit", async (event) => {
   if (busy) return;
   const settings = Object.fromEntries(new FormData(form));
   settings.asr_beam_size = Number(settings.asr_beam_size);
-  for (const key of ["translator_model", "translator_base_url", "tts_model"]) settings[key] = settings[key].trim() || null;
+  settings.voxcpm2_timeout = Number(settings.voxcpm2_timeout);
+  for (const key of ["translator_model", "translator_base_url", "tts_model", "voxcpm2_binary", "voxcpm2_model"]) settings[key] = settings[key].trim() || null;
   if (settings.translator !== "openai-compatible") settings.translator_base_url = null;
   const credentials = {};
   for (const name of ["agent", "gemini"]) {

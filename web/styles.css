@@ -111,7 +111,7 @@ progress:not([value]) { opacity: .6; }
 .logs summary { color: var(--muted); }
 .logs ol { max-height: 230px; overflow: auto; margin: 0 0 10px; padding-left: 24px; color: var(--muted); font: 13px/1.8 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
 footer { max-width: 1180px; margin: auto; padding: 0 28px 30px; display: flex; justify-content: space-between; gap: 20px; color: var(--muted); font-size: 13px; }
-.hidden { display: none !important; }
+.hidden, [hidden] { display: none !important; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 @media (max-width: 860px) { .workspace { grid-template-columns: 1fr; } }
 @media (max-width: 600px) {

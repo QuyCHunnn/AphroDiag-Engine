@@ -14,7 +14,7 @@ import time
 
 @dataclass(frozen=True)
 class PublicLimits:
-    upload_bytes: int = 100 * 1024**2
+    upload_bytes: int = 500 * 1024**2
     video_seconds: int = 0
     active_per_session: int = 1
     attempts_per_hour: int = 0

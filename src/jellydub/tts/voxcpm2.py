@@ -17,13 +17,16 @@ class VoxCPM2TTS(TTSProvider):
     max_concurrency = 1
 
     def __init__(self, model=None, binary=None, style="", reference=None,
-                 speaker_refs=None, device="gpu", timeout=600):
+                 speaker_refs=None, device="gpu", timeout=600, gpu_vendor=None):
         self.device = "gpu" if device == "auto" else device
         if self.device not in {"cpu", "gpu", "cuda"}:
             raise ValueError("VoxCPM2 device must be auto, gpu, cuda or cpu")
         if not isinstance(style, str) or type(timeout) is not int or timeout < 1:
             raise ValueError("VoxCPM2 requires a string style and positive integer timeout")
         self.style, self.timeout = style, timeout
+        if gpu_vendor not in {None, "intel", "nvidia", "amd"}:
+            raise ValueError("Invalid VoxCPM2 GPU vendor")
+        self.gpu_vendor = gpu_vendor
         self.reference = Path(reference).expanduser() if reference else None
         self.speaker_refs = {k: Path(v).expanduser() for k, v in (speaker_refs or {}).items()}
         executable = binary or shutil.which("voxcpm2-cli")
@@ -40,6 +43,8 @@ class VoxCPM2TTS(TTSProvider):
             files = sorted(folder.glob(f"VoxCPM2-{component}-*.gguf"))
             if len(files) != 1:
                 raise TTSError(f"VoxCPM2 needs exactly one {component} GGUF in {folder}")
+            if not files[0].is_file() or not os.access(files[0], os.R_OK):
+                raise TTSError(f"VoxCPM2 model is not readable: {files[0]}")
             self.models.append(files[0].resolve())
         self.runtime_assets = [self.binary, *sorted({p.resolve() for pattern in ("libggml*.so*", "libllama*.so*")
                                                     for p in self.binary.parent.glob(pattern) if p.is_file()})]
@@ -66,7 +71,7 @@ class VoxCPM2TTS(TTSProvider):
     def cache_id_for(self, speaker):
         return "voxcpm2-gguf:cue-v1:" + cache_key(
             [self._digest(p) for p in self.runtime_assets], [self._digest(p) for p in self.models],
-            self.device, self.style, self._digest(self._reference_for(speaker)),
+            self.device, self.gpu_vendor, self.style, self._digest(self._reference_for(speaker)),
             {"seed": 42, "steps": 200, "timesteps": 10, "cfg": 2})
 
     def cache_id(self):
@@ -117,6 +122,10 @@ class VoxCPM2TTS(TTSProvider):
                     or not layers or int(layers[1]) != int(layers[2]) or int(layers[1]) == 0
                     or (self.device == "cuda" and "CUDA" not in backend[1].upper())):
                 raise TTSError("VoxCPM2 did not confirm all BaseLM layers and acoustic components on GPU; refusing CPU fallback")
+            if self.device != "cpu" and self.gpu_vendor:
+                expected = {"intel": ("OPENCL",), "nvidia": ("CUDA",), "amd": ("HIP", "ROCM")}[self.gpu_vendor]
+                if not any(name in backend[1].upper() for name in expected):
+                    raise TTSError(f"VoxCPM2 backend does not match {self.gpu_vendor}; refusing GPU vendor mismatch")
             with wave.open(str(temporary), "rb") as audio:
                 frames = audio.getnframes()
                 expected = frames * audio.getnchannels() * audio.getsampwidth()

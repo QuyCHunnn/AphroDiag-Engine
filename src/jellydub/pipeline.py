@@ -61,6 +61,8 @@ def _work_dir(video: Path, srt: Path, config: Config) -> Path:
     cache_settings.pop("voxcpm2_timeout")
     if config.tts != "voxcpm2" or cache_settings["voxcpm2_binary"] is None:
         cache_settings.pop("voxcpm2_binary")
+    if config.tts != "voxcpm2" or cache_settings["voxcpm2_model"] is None:
+        cache_settings.pop("voxcpm2_model")
     if not cache_settings["tts_style"]:
         cache_settings.pop("tts_style")
     if cache_settings["tts_precision"] == "fp32":
@@ -231,10 +233,13 @@ def tts_options(config: Config, report: Reporter | None = None) -> dict:
         if len(unlabelled) > 1:
             raise JellyDubError("Use LABEL=FILE for multiple reference voices")
         device = config.tts_device or config.device
+        if config.gpu_required and config.gpu_vendor == "amd":
+            device = "gpu"  # Native runtime reports HIP/ROCm, rather than CUDA.
         if report:
             report(f"TTS VoxCPM2 GGUF device={device} (auto requires GPU; no CPU fallback)")
-        return {"model": config.tts_model, "binary": config.voxcpm2_binary,
+        return {"model": config.voxcpm2_model or config.tts_model, "binary": config.voxcpm2_binary,
                 "style": config.tts_style, "device": device,
+                "gpu_vendor": config.gpu_vendor if config.gpu_required else None,
                 "timeout": config.voxcpm2_timeout, "speaker_refs": refs,
                 "reference": unlabelled[0] if unlabelled else None}
     device = config.tts_device or config.device

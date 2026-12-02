@@ -74,7 +74,7 @@ def test_anonymous_no_shared_key_and_isolated_jobs(public_server):
     base, server = public_server
     health=json.loads(_request(base+'/api/health')[2])
     assert health['anonymous_sessions'] and not health['auth_required']
-    assert health['max_upload_bytes']==100*1024**2
+    assert health['max_upload_bytes']==500*1024**2
     assert health['public_limits']['video_seconds']==0
     a,b=session(base),session(base)
     assert _request(base+'/api/jobs')[0]==401

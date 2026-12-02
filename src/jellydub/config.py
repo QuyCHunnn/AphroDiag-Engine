@@ -24,6 +24,7 @@ class Config:
     tts: str = "vieneu"
     tts_model: str | None = None
     voxcpm2_binary: str | None = None
+    voxcpm2_model: str | None = None
     voxcpm2_timeout: int = 600
     speech_plan: str | None = None
     speech_direction: str = "local"
@@ -129,6 +130,8 @@ class Config:
             raise JellyDubError("speech_direction_model must be a nonempty model id")
         if self.voxcpm2_binary is not None and (not isinstance(self.voxcpm2_binary, str) or not self.voxcpm2_binary.strip()):
             raise JellyDubError("voxcpm2_binary must be a nonempty executable path")
+        if self.voxcpm2_model is not None and (not isinstance(self.voxcpm2_model, str) or not self.voxcpm2_model.strip()):
+            raise JellyDubError("voxcpm2_model must be a nonempty model directory")
         if type(self.voxcpm2_timeout) is not int or self.voxcpm2_timeout < 1:
             raise JellyDubError("voxcpm2_timeout must be a positive integer")
         if self.tts == "voxcpm2" and (self.voice is not None or self.speaker_voices):
