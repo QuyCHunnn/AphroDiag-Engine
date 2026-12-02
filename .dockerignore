@@ -1,0 +1,13 @@
+**
+!Dockerfile
+!pyproject.toml
+!uv.lock
+!README.md
+!src/
+!src/**
+!web/
+!web/**
+!deploy/
+!deploy/coolify.toml
+**/__pycache__/
+**/*.pyc

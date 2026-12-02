@@ -1,7 +1,11 @@
-# JellyDub: localhost và Vercel Free
+# JellyDub: localhost, Vercel Free và Coolify
 
 Một backend Python chạy engine, một giao diện trong `web/`.
 Các lệnh dưới đây dành cho người triển khai. Người dùng chỉ mở giao diện, chọn video và tải kết quả.
+
+Để chuyển backend sang server Coolify thường trực, dùng `Dockerfile` và
+`docker-compose.yml` ở root; xem [hướng dẫn Coolify](deploy/COOLIFY.md).
+Frontend Vercel tiếp tục dùng backend mới qua `JELLYDUB_API_URL`.
 
 ## Localhost
 

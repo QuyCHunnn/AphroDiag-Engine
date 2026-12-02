@@ -1,0 +1,9 @@
+# Portable CPU profile. GPU requires a matching host, drivers and image dependencies.
+[jellydub]
+asr_backend = "faster-whisper"
+asr_model = "large-v3-turbo"
+asr_device = "cpu"
+tts = "vieneu"
+tts_device = "cpu"
+translator = "opus-mt"
+translate_device = "cpu"
