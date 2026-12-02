@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
-const apiUrl = (process.env.JELLYDUB_API_URL || "").trim().replace(/\/$/, "");
+const apiUrl = (process.env.JELLYDUB_API_URL || "https://desktop-6lhrq47.tailebdbc2.ts.net:8443").trim().replace(/\/$/, "");
 let url;
 try { url = new URL(apiUrl); } catch { throw new Error("Set JELLYDUB_API_URL to a valid HTTPS backend URL."); }
 if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {

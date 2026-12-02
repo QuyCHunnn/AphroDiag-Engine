@@ -26,7 +26,7 @@ Intel dùng OpenVINO cho ASR, OPUS và các graph TTS/codec. OPUS cần export m
 - `JELLYDUB_PUBLIC_RETENTION_HOURS`: mặc định 24.
 - `JELLYDUB_PUBLIC_DOWNLOAD_SECONDS`: mặc định 900.
 
-Frontend build bằng `node web/build.mjs`; bắt buộc đặt `JELLYDUB_API_URL` thành URL HTTPS backend trước khi deploy/redeploy, thiếu biến sẽ dừng build. File build không chứa API key. Localhost dùng backend phục vụ luôn giao diện.
+Frontend build bằng `node web/build.mjs`, mặc định dùng backend đang phục vụ website. Đặt `JELLYDUB_API_URL` thành URL HTTPS backend mới khi chuyển server rồi redeploy frontend. File build không chứa API key. Localhost dùng backend phục vụ luôn giao diện.
 
 ## Provider
 
