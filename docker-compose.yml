@@ -1,6 +1,9 @@
 services:
   backend:
-    build: .
+    build:
+      context: .
+      target: nvidia
+    command: ["python", "-m", "jellydub.gpu"]
     init: true
     restart: unless-stopped
     expose:

@@ -8,6 +8,6 @@
 !web/
 !web/**
 !deploy/
-!deploy/coolify.toml
+!deploy/*.toml
 **/__pycache__/
 **/*.pyc

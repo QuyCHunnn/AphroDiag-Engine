@@ -133,8 +133,9 @@ def test_clear_gemini_masks_both_inherited_environment_keys(tmp_path, monkeypatc
 def test_settings_reject_mismatched_accelerators(tmp_path):
     store=ProviderSettings(tmp_path/'settings.json',Config())
     for settings in [{'asr_backend':'faster-whisper','asr_device':'gpu'},
-                     {'asr_backend':'openvino','asr_device':'cuda'}, {'tts_device':'gpu'}]:
+                     {'asr_backend':'openvino','asr_device':'cuda'}]:
         with pytest.raises(JellyDubError): store.save({'settings':settings})
+    assert store.save({'settings': {'tts_device': 'gpu', 'translate_device': 'gpu'}})['settings']['tts_device'] == 'gpu'
 
 
 def test_saved_policy_applies_to_local_uploads_too(web_server):

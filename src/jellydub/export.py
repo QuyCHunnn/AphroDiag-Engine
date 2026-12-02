@@ -82,20 +82,34 @@ def export_mp4(
     subtitle: Path,
     out_mp4: Path,
     subtitle_font: str = "DejaVu Sans",
+    encoder: str = "libx264",
 ) -> None:
     """Encode an H.264/AAC MP4 with the Vietnamese SRT rendered into the picture."""
     if not subtitle_font.strip():
         raise JellyDubError("Subtitle font must be a non-empty string")
+    if encoder not in {"libx264", "h264_nvenc", "h264_vaapi"}:
+        raise JellyDubError("Unsupported H.264 encoder")
     subtitle_filter = (
         f"subtitles=filename='{_filter_escape(subtitle.resolve().as_posix())}':"
         f"force_style='FontName={_filter_escape(subtitle_font)},FontSize=16,"
         "Outline=2,Shadow=0,MarginV=48,MarginL=24,MarginR=24,Alignment=2'"
     )
+    device_args = []
+    encode_args = ["-c:v", encoder]
+    if encoder == "h264_vaapi":
+        device_args = ["-vaapi_device", os.environ.get("JELLYDUB_VAAPI_DEVICE", "/dev/dri/renderD128")]
+        subtitle_filter += ",format=nv12,hwupload"
+        encode_args += ["-qp", "20"]
+    elif encoder == "h264_nvenc":
+        encode_args += ["-preset", "p4", "-rc", "vbr", "-cq", "20", "-pix_fmt", "yuv420p"]
+    else:
+        encode_args += ["-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p"]
     _export([
+        *device_args,
         "-i", str(video), "-i", str(dub_audio),
         "-map", "0:v:0", "-map", "1:a:0",
         "-vf", subtitle_filter,
-        "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-pix_fmt", "yuv420p",
+        *encode_args,
         "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
         "-metadata:s:a:0", "language=vie",
         "-metadata:s:a:0", "title=Tiếng Việt (AI Dub)",

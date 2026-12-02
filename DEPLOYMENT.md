@@ -3,9 +3,41 @@
 Một backend Python chạy engine, một giao diện trong `web/`.
 Các lệnh dưới đây dành cho người triển khai. Người dùng chỉ mở giao diện, chọn video và tải kết quả.
 
-Để chuyển backend sang server Coolify thường trực, dùng `Dockerfile` và
-`docker-compose.yml` ở root; xem [hướng dẫn Coolify](deploy/COOLIFY.md).
+Gói GPU có ba file độc lập: `docker-compose.nvidia.yml`,
+`docker-compose.intel.yml`, `docker-compose.amd.yml`; mỗi file kế thừa cấu hình
+chung trong `docker-compose.yml`. Chọn file theo GPU host, build context là root.
+File chung và Docker build mặc định yêu cầu NVIDIA GPU; cấp thiết bị bằng file
+theo hãng. `docker-compose.cpu.yml` và Docker target `cpu` giữ bản CPU tường minh cho localhost;
+các bản GPU không fallback sang bản này.
 Frontend Vercel tiếp tục dùng backend mới qua `JELLYDUB_API_URL`.
+
+Các Docker target `nvidia`, `intel`, `amd` chạy `python -m jellydub.gpu` với
+`deploy/gpu.toml`: probe phép tính GPU thật, chọn backend tương ứng và thử encode
+H.264 trước khi mở API. `python -m jellydub.gpu --check` chỉ kiểm tra runtime/encoder,
+không tải hoặc nghiệm thu model. NVIDIA dùng faster-whisper + PyTorch CUDA + NVENC;
+Intel dùng OpenVINO ASR/OPUS/graph TTS và codec + VAAPI;
+AMD dùng Whisper/VieNeu/OPUS PyTorch ROCm + VAAPI. Chỉ GPU/driver được runtime tương
+ứng hỗ trợ mới chạy được. Không hỗ trợ mọi card hoặc mọi hệ điều hành.
+
+Host NVIDIA cần NVIDIA Container Toolkit và quyền `compute,utility,video`.
+Intel/AMD cần `/dev/dri`; AMD cần thêm `/dev/kfd`. Đặt `GPU_RENDER_GID`,
+`GPU_VIDEO_GID` theo nhóm thiết bị host; chọn render node qua `JELLYDUB_VAAPI_DEVICE`
+(mặc định `/dev/dri/renderD128`). Driver OpenCL/VAAPI trong image phải hỗ trợ GPU host.
+Image AMD dùng ROCm 7.2, NVIDIA dùng CUDA 12.6; model/driver cần đủ VRAM.
+GPU image đã thay Torch wheel theo hãng; lệnh khởi động dùng Python trực tiếp,
+không chạy `uv sync` để tránh cài lại wheel CPU từ cấu hình phát triển.
+
+`gpu_required=true` từ chối CPU, model TTS/API TTS khác VieNeu và voice cloning
+chưa xác minh GPU. Trang quản trị không được bỏ chính sách này; cấu hình lưu cũ
+chọn CPU sẽ báo lỗi khi chạy bản GPU. OPUS export lần đầu dùng CPU để chuyển đổi
+model rồi chạy inference OpenVINO GPU; có thể chọn dịch qua API thay OPUS.
+CPU vẫn xử lý I/O, FFmpeg decode/filter phụ đề/audio, VAD, phoneme, sampling và
+output heads NumPy của VieNeu Intel. Đây là tăng tốc model/encoder bằng GPU với
+kiểm tra thiết bị, không phải chương trình không sử dụng CPU. MKV copy video;
+MP4 mới encode NVENC/VAAPI. Không có GPU/encoder phù hợp thì container báo lỗi.
+Card compute không có encoder H.264 có thể dùng `mp4=false` để chỉ xuất MKV copy.
+Giữ volume `backend-data` và khóa `JELLYDUB_API_KEY` qua các lần redeploy.
+Log container xoay vòng; cần giám sát và backup volume trên hạ tầng đích.
 
 ## Localhost
 

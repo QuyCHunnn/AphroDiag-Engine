@@ -50,6 +50,11 @@ def _work_dir(video: Path, srt: Path, config: Config) -> Path:
     # Scheduling does not change speech content. Preserve pre-workers cache keys
     # so existing jobs can resume when concurrency is adjusted.
     cache_settings = asdict(config)
+    if not config.gpu_required:
+        cache_settings.pop("gpu_required")
+    if config.gpu_vendor == "auto":
+        cache_settings.pop("gpu_vendor")
+    cache_settings.pop("video_encoder")
     for option in ("tts_device", "translate_device", "asr_python", "tts_model"):
         if cache_settings[option] is None:
             cache_settings.pop(option)
@@ -183,10 +188,13 @@ def _checked_audio(path: Path, expected: float, work: Path) -> list[str]:
 
 
 def translator_options(config: Config, report: Reporter | None = None) -> dict:
+    if config.gpu_required:
+        from .gpu import prepare_config
+        config = prepare_config(config)
     device = config.translate_device or config.device
     if config.translator == "opus-mt":
         from .devices import resolve_device
-        device, reason = resolve_device("Translation", device)
+        device, reason = ("gpu", None) if device == "gpu" else resolve_device("Translation", device)
         if report:
             report(f"Translation device={device}" + (f" ({reason})" if reason else ""))
     return {"name": config.translator, "model": config.translator_model, "device": device,
@@ -195,6 +203,9 @@ def translator_options(config: Config, report: Reporter | None = None) -> dict:
 
 def tts_options(config: Config, report: Reporter | None = None) -> dict:
     """Share voice/reference settings between preview and full generation."""
+    if config.gpu_required:
+        from .gpu import prepare_config
+        config = prepare_config(config)
     if config.tts == "gemini":
         from .tts.gemini import DEFAULT_MODEL
         if config.reference:
@@ -230,7 +241,7 @@ def tts_options(config: Config, report: Reporter | None = None) -> dict:
     if config.tts == "vieneu":
         from .devices import resolve_device
         requested = device
-        device, reason = resolve_device("VieNeu TTS", requested)
+        device, reason = ("gpu", None) if requested == "gpu" else resolve_device("VieNeu TTS", requested)
         if report:
             report(f"TTS requested={requested} resolved={device}" + (f" ({reason})" if reason else ""))
     options = {"rate": config.rate, "pitch": config.pitch} if config.tts == "edge" else {"device": device,
@@ -264,6 +275,9 @@ def tts_options(config: Config, report: Reporter | None = None) -> dict:
 
 def dub(video: Path, srt: Path | None, config: Config, report: Reporter = print, *,
         skip_timing_check: bool = False) -> dict[str, Path]:
+    if config.gpu_required:
+        from .gpu import prepare_config
+        config = prepare_config(config)
     config.validate()
     if not video.is_file():
         raise JellyDubError(f"Input file does not exist: {video}")
@@ -367,10 +381,15 @@ def dub(video: Path, srt: Path | None, config: Config, report: Reporter = print,
                inputs=(video, mixed, outputs["srt"]), settings="mkv-v3-vietnamese-defaults")
         _copy_output(muxed, outputs["mkv"])
     if config.mp4:
-        rendered = work / f"export-direct-{cache_key(config.subtitle_font)}.mp4"
+        encoder = config.video_encoder
+        if encoder == "auto":
+            raise JellyDubError("Resolve GPU video_encoder before export")
+        signature = config.subtitle_font if encoder == "libx264" else (config.subtitle_font, encoder)
+        rendered = work / f"export-direct-{cache_key(signature)}.mp4"
         _stage(rendered, lambda p: export_mp4(
-            video, mixed, outputs["srt"], p, subtitle_font=config.subtitle_font),
-               inputs=(video, mixed, outputs["srt"]), settings=config.subtitle_font)
+            video, mixed, outputs["srt"], p, subtitle_font=config.subtitle_font,
+            **({"encoder": encoder} if encoder != "libx264" else {})),
+               inputs=(video, mixed, outputs["srt"]), settings=signature)
         _copy_output(rendered, outputs["mp4"])
     selected_outputs = {k: v for k, v in outputs.items()
                         if k == "srt" or (k == "audio" and config.audio)
@@ -385,6 +404,9 @@ def dub(video: Path, srt: Path | None, config: Config, report: Reporter = print,
 
 def auto(video: Path, srt: Path | None, config: Config, report: Reporter = print) -> dict[str, Path]:
     """Transcribe English video and export Vietnamese MKV/SRT without review gates."""
+    if config.gpu_required:
+        from .gpu import prepare_config
+        config = prepare_config(config)
     if srt is not None:
         raise JellyDubError("auto accepts only an English video; use dub for an external SRT")
     config = replace(config, source_lang="auto", subs="auto", mix="voiceover" if config.mix == "voiceover" else "dub-only",

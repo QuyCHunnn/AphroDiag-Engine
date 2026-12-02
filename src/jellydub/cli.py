@@ -95,8 +95,8 @@ def dub(
 def auto(
     video: Path,
     asr_model: Annotated[str | None, typer.Option(help="Whisper model for English video transcription")] = None,
-    asr_device: Annotated[str | None, typer.Option(help="auto, cpu, cuda (NVIDIA), gpu (Intel)")] = None,
-    asr_backend: Annotated[str | None, typer.Option(help="auto, faster-whisper or openvino")] = None,
+    asr_device: Annotated[str | None, typer.Option(help="auto, cpu, cuda (NVIDIA/AMD ROCm), gpu (Intel)")] = None,
+    asr_backend: Annotated[str | None, typer.Option(help="auto, faster-whisper, openvino, transformers or genai")] = None,
     asr_beam_size: Annotated[int | None, typer.Option(min=1, help="Whisper beam size (default 5)")] = None,
     translator: Annotated[str | None, typer.Option(help="opus-mt, gemini, agy or agy-stream")] = None,
     translator_model: Annotated[str | None, typer.Option()] = None,

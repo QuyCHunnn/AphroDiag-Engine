@@ -552,6 +552,9 @@ def get_translator(name: str = "opus-mt", model: str | None = None, device: str 
     if name == "openai-compatible":
         return OpenAICompatibleTranslator(model or "", base_url or "")
     if name == "opus-mt":
+        if device == "gpu":
+            from .translate_openvino import OpenVINOOpusTranslator, export_opus
+            return OpenVINOOpusTranslator(str(export_opus(model or DEFAULT_MODEL)), device="gpu")
         return OpusMTTranslator(model or DEFAULT_MODEL, device)
     if name == "agy":
         return AgyTranslator(model or "gemini-3.8-flash-medium")

@@ -1,0 +1,21 @@
+services:
+  backend:
+    extends:
+      file: docker-compose.yml
+      service: backend
+    build:
+      context: .
+      target: nvidia
+    environment:
+      JELLYDUB_GPU_VENDOR: nvidia
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility,video
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+
+volumes:
+  backend-data:

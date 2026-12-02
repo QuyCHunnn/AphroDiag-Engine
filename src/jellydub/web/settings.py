@@ -63,15 +63,12 @@ class ProviderSettings:
         if config.tts not in {"vieneu", "edge", "gemini"}:
             raise JellyDubError("Web voice presets support VieNeu, Edge or Gemini")
         if config.asr_backend == "genai" or config.asr_beam_size > 20:
-            raise JellyDubError("Use auto, openvino or faster-whisper; beam size must be 1–20")
+            raise JellyDubError("Use auto, openvino, faster-whisper or transformers; beam size must be 1–20")
         if config.translator == "openai-compatible" and (not config.translator_base_url or not config.translator_model):
             raise JellyDubError("OpenAI-compatible provider requires a base URL and model")
         if ((config.asr_backend == "openvino" and config.asr_device == "cuda")
-                or (config.asr_backend == "faster-whisper" and config.asr_device == "gpu")):
+                or (config.asr_backend in {"faster-whisper", "transformers"} and config.asr_device == "gpu")):
             raise JellyDubError("Use OpenVINO / Intel GPU or faster-whisper / NVIDIA CUDA")
-        if any(getattr(config, name) not in {None, "auto", "cpu", "cuda"}
-               for name in ("translate_device", "tts_device")):
-            raise JellyDubError("Local translation and TTS support CPU or NVIDIA CUDA")
         for value in credentials.values():
             if value is not None and (not isinstance(value, str) or len(value) > 8192
                                       or any(ord(c) < 32 or ord(c) > 126 for c in value)):

@@ -1,0 +1,13 @@
+# Explicit CPU opt-in for local/legacy use. GPU services never switch to this.
+services:
+  backend:
+    extends:
+      file: docker-compose.yml
+      service: backend
+    build:
+      context: .
+      target: cpu
+    command: ["jellydub", "web", "--public", "--host", "0.0.0.0", "--port", "8770", "--data-dir", "/var/lib/jellydub/data", "--config", "/app/deploy/coolify.toml"]
+
+volumes:
+  backend-data:

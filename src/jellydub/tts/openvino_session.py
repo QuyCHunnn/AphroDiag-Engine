@@ -1,7 +1,7 @@
-"""Experimental OpenVINO session bridge for VieNeu's existing ONNX graphs.
+"""OpenVINO session bridge for VieNeu ONNX graphs; fail if GPU execution is absent.
 
-This keeps the SDK prompt, voices, sampling and codec unchanged. GPU throughput
-and waveform equivalence must be measured before exposing it as a normal backend.
+SDK prompt, preset voices and sampling stay unchanged. Performance and listening
+acceptance remain hardware-specific.
 """
 import time
 from pathlib import Path
@@ -17,7 +17,7 @@ class OpenVINOSession:
         # Both frontends reject symlinked external weights in HF snapshots.
         # Stage regular files inside this experiment, leaving HF files untouched.
         source = Path(source)
-        stage = cache_dir.parent / "onnx-source"
+        stage = cache_dir / "onnx-source"
         stage.mkdir(parents=True, exist_ok=True)
         graph = onnx.load(str(source), load_external_data=False)
         for tensor in graph.graph.initializer:
@@ -40,14 +40,17 @@ class OpenVINOSession:
         })
         self.request = self.compiled.create_infer_request()
         self.execution_devices = list(self.compiled.get_property("EXECUTION_DEVICES"))
-        if device.upper().startswith("GPU") and any(not d.startswith("GPU") for d in self.execution_devices):
+        if device.upper().startswith("GPU") and (not self.execution_devices or any(not d.startswith("GPU") for d in self.execution_devices)):
             raise RuntimeError(f"Unexpected TTS execution devices: {self.execution_devices}")
         self.calls = 0
         self.seconds = 0.0
 
+    def get_providers(self):
+        return ["OpenVINO:" + device for device in self.execution_devices]
+
     def run(self, output_names, feed):
         if output_names is not None:
-            raise ValueError("This prototype supports all graph outputs only")
+            raise ValueError("VieNeu OpenVINO sessions require all graph outputs")
         started = time.perf_counter()
         try:
             self.request.infer(feed)

@@ -1,0 +1,12 @@
+[jellydub]
+gpu_required = true
+gpu_vendor = "auto"
+video_encoder = "auto"
+asr_backend = "auto"
+asr_model = "large-v3-turbo"
+asr_device = "auto"
+tts = "vieneu"
+tts_device = "auto"
+translate_device = "auto"
+translator = "opus-mt"
+mp4 = true

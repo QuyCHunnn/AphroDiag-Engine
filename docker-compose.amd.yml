@@ -1,0 +1,20 @@
+services:
+  backend:
+    extends:
+      file: docker-compose.yml
+      service: backend
+    build:
+      context: .
+      target: amd
+    environment:
+      JELLYDUB_GPU_VENDOR: amd
+      JELLYDUB_VAAPI_DEVICE: ${JELLYDUB_VAAPI_DEVICE:-/dev/dri/renderD128}
+    devices:
+      - /dev/kfd:/dev/kfd
+      - /dev/dri:/dev/dri
+    group_add:
+      - "${GPU_RENDER_GID:?Set host render device group ID}"
+      - "${GPU_VIDEO_GID:?Set host video device group ID}"
+
+volumes:
+  backend-data:

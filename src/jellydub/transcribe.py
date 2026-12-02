@@ -45,7 +45,7 @@ def transcribe_video(video: Path, *, model_name: str, device: str, cache_dir: Pa
                      report: Callable[[str], None] = print, details: dict | None = None,
                      python_executable: str | None = None, on_region=None, initial_prompt: str = "") -> tuple[list[Cue], str]:
     from . import asr_openvino
-    if backend not in {"auto", "faster-whisper", "openvino", "genai"}:
+    if backend not in {"auto", "faster-whisper", "openvino", "genai", "transformers"}:
         raise JellyDubError(f"Unknown ASR backend: {backend}")
     if device not in {"auto", "cpu", "cuda", "gpu"}:
         raise JellyDubError(f"Unknown ASR device: {device}")
@@ -59,7 +59,7 @@ def transcribe_video(video: Path, *, model_name: str, device: str, cache_dir: Pa
             backend = "faster-whisper"
     if backend == "genai" and language not in {"en", "vi"}:
         raise JellyDubError("Experimental GenAI ASR requires explicit source language en or vi")
-    if (backend in {"openvino", "genai"} and device == "cuda") or (backend == "faster-whisper" and device == "gpu"):
+    if (backend in {"openvino", "genai"} and device == "cuda") or (backend in {"faster-whisper", "transformers"} and device == "gpu"):
         raise JellyDubError("Use openvino/gpu for Intel or faster-whisper/cuda for NVIDIA")
     if device == "auto":
         device = ("gpu" if asr_openvino.gpu_available() else "cpu") if backend in {"openvino", "genai"} else (
@@ -70,6 +70,11 @@ def transcribe_video(video: Path, *, model_name: str, device: str, cache_dir: Pa
 
     def run(target):
         report(f"ASR backend={backend} device={target} beam={beam_size}")
+        if backend == "transformers":
+            from .asr_torch import transcribe
+            return transcribe(video, model_name=model_name, device=target, cache_dir=cache_dir,
+                              language=language, beam_size=beam_size, initial_prompt=initial_prompt,
+                              details=execution, on_region=on_region, report=report)
         if backend == "genai":
             from . import asr_native
             return asr_native.transcribe(audio, model_name=model_name, device=target.upper(),

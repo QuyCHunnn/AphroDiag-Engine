@@ -51,6 +51,9 @@ class Config:
     device: str = "auto"
     tts_device: str | None = None
     translate_device: str | None = None
+    gpu_required: bool = False
+    gpu_vendor: str = "auto"
+    video_encoder: str = "libx264"
     max_tempo: float = 1.25
     subs: str = "auto"
     download: bool = True
@@ -83,7 +86,7 @@ class Config:
             raise JellyDubError("audio_stream must be a non-negative integer")
         if not isinstance(self.max_tempo, (float, int)) or not 1 <= self.max_tempo <= 2:
             raise JellyDubError("max_tempo must be between 1 and 2")
-        for key in ("mkv", "mp4", "audio", "fallback_voiceover", "download", "search_online"):
+        for key in ("mkv", "mp4", "audio", "fallback_voiceover", "download", "search_online", "gpu_required"):
             if type(getattr(self, key)) is not bool:
                 raise JellyDubError(f"{key} must be a boolean")
         for key in ("rate", "pitch", "device", "subtitle_font", "asr_model", "asr_device"):
@@ -98,8 +101,15 @@ class Config:
         for key in ("tts_device", "translate_device"):
             if getattr(self, key) not in {None, "auto", "cpu", "cuda", "gpu"}:
                 raise JellyDubError(f"{key} must be auto, cpu, cuda or gpu")
-        if self.asr_backend not in {"auto", "faster-whisper", "openvino", "genai"}:
-            raise JellyDubError("asr_backend must be auto, faster-whisper, openvino or genai")
+        if self.asr_backend not in {"auto", "faster-whisper", "openvino", "genai", "transformers"}:
+            raise JellyDubError("asr_backend must be auto, faster-whisper, openvino, transformers or genai")
+        if self.gpu_vendor not in {"auto", "nvidia", "intel", "amd"}:
+            raise JellyDubError("gpu_vendor must be auto, nvidia, intel or amd")
+        if self.video_encoder not in {"auto", "libx264", "h264_nvenc", "h264_vaapi"}:
+            raise JellyDubError("Invalid video_encoder")
+        if self.gpu_required:
+            from .gpu import validate_policy
+            validate_policy(self)
         if self.asr_python is not None and (not isinstance(self.asr_python, str) or not self.asr_python.strip()):
             raise JellyDubError("asr_python must be a nonempty interpreter path")
         if type(self.asr_beam_size) is not int or self.asr_beam_size < 1:
@@ -177,4 +187,8 @@ def load_config(path: Path | None = None, **overrides) -> Config:
         config.validate()
     except (TypeError, ValueError) as exc:
         raise JellyDubError(f"Invalid configuration: {exc}") from exc
+    if config.gpu_required:
+        from .gpu import resolve_config
+        config = resolve_config(config)
+        config.validate()
     return config

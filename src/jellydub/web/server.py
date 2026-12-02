@@ -155,7 +155,7 @@ def parse_options(fields: dict[str, str], defaults=None) -> dict:
     translator = fields.get("translator", configured_translator if configured_translator in {"opus-mt", "gemini"} else "opus-mt")
     asr_model = fields.get("asr_model", configured_model if configured_model in ASR_MODELS else "small")
     asr_device = fields.get("asr_device", getattr(defaults, "asr_device", "auto"))
-    asr_backend = fields.get("asr_backend", configured_backend if configured_backend in {"auto", "faster-whisper", "openvino"} else "auto")
+    asr_backend = fields.get("asr_backend", configured_backend if configured_backend in {"auto", "faster-whisper", "openvino", "transformers"} else "auto")
     precision = fields.get("tts_precision", getattr(defaults, "tts_precision", "fp32"))
     if tts not in {"vieneu", "edge", "gemini"}:
         raise HTTPProblem(400, "Giọng đọc không được hỗ trợ")
@@ -165,7 +165,7 @@ def parse_options(fields: dict[str, str], defaults=None) -> dict:
         raise HTTPProblem(400, "Mô hình nhận dạng giọng nói không hợp lệ")
     if asr_device not in {"auto", "cpu", "cuda", "gpu"}:
         raise HTTPProblem(400, "Thiết bị ASR không hợp lệ")
-    if asr_backend not in {"auto", "faster-whisper", "openvino"}:
+    if asr_backend not in {"auto", "faster-whisper", "openvino", "transformers"}:
         raise HTTPProblem(400, "Backend ASR không hợp lệ")
     if precision not in {"fp32", "int8"}:
         raise HTTPProblem(400, "Độ chính xác TTS không hợp lệ")
@@ -197,7 +197,9 @@ def public_job_options(options: dict, defaults) -> dict:
             "asr_model": defaults.asr_model, "asr_device": defaults.asr_device,
             "asr_backend": defaults.asr_backend, "device": defaults.device,
             "tts_device": defaults.tts_device or "cpu",
-            "translate_device": defaults.translate_device or "cpu", "tts_precision": "fp32"}
+            "translate_device": defaults.translate_device or "cpu", "tts_precision": "fp32",
+            "gpu_required": defaults.gpu_required, "gpu_vendor": defaults.gpu_vendor,
+            "video_encoder": defaults.video_encoder}
 
 
 def infer_progress(message: str, stage: str, percent: int) -> tuple[str, int]:

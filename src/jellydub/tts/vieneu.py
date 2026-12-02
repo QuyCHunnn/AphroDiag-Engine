@@ -73,22 +73,74 @@ class VieNeuTTS(TTSProvider):
     def _load(self):
         if self._model is None:
             from vieneu import Vieneu
-            options = {"mode": "v3turbo", "device": self.device}
+            intel = self.device == "gpu"
+            if intel and (self.reference or self.speaker_refs):
+                raise TTSError("OpenVINO TTS supports preset voices; reference cloning would use CPU")
+            options = {"mode": "v3turbo", "device": "cpu" if intel else self.device}
             if self.cpu_threads:
                 options["threads"] = self.cpu_threads
             if self.precision != "fp32":
                 options["precision"] = self.precision
-            self._model = Vieneu(**options)
-            backend = getattr(self._model, "backend", "unknown")
-            engine = getattr(self._model, "engine", None)
+            model = Vieneu(**options)
+            try:
+                if intel:
+                    self._install_openvino(model)
+                elif self.device == "cuda":
+                    self._verify_torch_gpu(model)
+            except Exception:
+                model.close()
+                raise
+            self._model = model
+            backend = getattr(model, "backend", "unknown")
+            engine = getattr(model, "engine", None)
             session = getattr(engine, "sess_pre", None)
-            self.execution.update(loaded=True, backend=backend,
-                                  device=str(getattr(engine, "device", self.device)),
+            self.execution.update(loaded=True, backend="openvino" if intel else backend,
+                                  device="gpu" if intel else str(getattr(engine, "device", self.device)),
                                   providers=session.get_providers() if session else [],
                                   precision=self.precision,
                                   graph_path=str(getattr(session, "_model_path", "unknown")),
                                   blas_threads=self.blas_threads, cpu_threads=self.cpu_threads)
         return self._model
+
+    def _install_openvino(self, model):
+        from .openvino_session import OpenVINOSession
+        from ..cache import cache_lock
+        engine = model.engine
+        sessions = {}
+        for name in ("sess_pre", "sess_dec", "sess_ac", "sess_codec_dec"):
+            session = getattr(engine, name, None)
+            source = getattr(session, "_model_path", None)
+            if not source:
+                raise TTSError(f"VieNeu SDK missing {name} ONNX graph; refusing CPU inference")
+            # HF graph/weight files are sibling symlinks in a snapshot. Keep
+            # that parent when resolving ONNX external-data relative paths.
+            source = Path(source)
+            stat = source.stat()
+            root = Path(os.environ.get("JELLYDUB_CACHE_DIR", self.cache_dir))
+            target = root / "vieneu-openvino" / cache_key(str(source), str(source.resolve()), stat.st_size, stat.st_mtime_ns)
+            with cache_lock(target.with_suffix(".lock")):
+                sessions[name] = OpenVINOSession(source, "GPU", target)
+        for name, session in sessions.items():
+            setattr(engine, name, session)
+        # The non-streaming preset path uses the full GPU codec. Do not expose a
+        # CPU streaming codec or CPU voice-cloning path through this adapter.
+        engine.sess_codec_step = None
+        self.execution["execution_devices"] = {name: session.execution_devices for name, session in sessions.items()}
+
+    def _verify_torch_gpu(self, model):
+        engine = model.engine
+        if model.backend != "pytorch" or str(engine.device).split(":")[0] != "cuda":
+            raise TTSError("VieNeu did not select its PyTorch GPU backend")
+        execution = {}
+        for name in ("model", "audio_tokenizer"):
+            component = getattr(engine, name, None)
+            if component is None:
+                raise TTSError(f"VieNeu GPU component missing: {name}")
+            devices = {str(p.device) for p in component.parameters()}
+            if not devices or any(d.split(":")[0] != "cuda" for d in devices):
+                raise TTSError(f"VieNeu {name} has non-GPU parameters: {devices}")
+            execution[name] = sorted(devices)
+        self.execution["execution_devices"] = execution
 
     def _voice(self, model, speaker):
         preset = self.speaker_voices.get(speaker, self.voice)
