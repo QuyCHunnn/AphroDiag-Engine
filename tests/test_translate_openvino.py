@@ -1,4 +1,4 @@
-"""The experimental backend shares generation and isolates precision/device caches."""
+"""OpenVINO shares generation and isolates precision/device caches."""
 import json
 from pathlib import Path
 from types import SimpleNamespace

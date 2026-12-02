@@ -3,13 +3,11 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
-const apiUrl = (process.env.JELLYDUB_API_URL || "https://desktop-6lhrq47.tailebdbc2.ts.net:8443").trim().replace(/\/$/, "");
-if (apiUrl) {
-  let url;
-  try { url = new URL(apiUrl); } catch { throw new Error("JELLYDUB_API_URL must be an HTTPS URL."); }
-  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
-    throw new Error("JELLYDUB_API_URL must use HTTPS without credentials, query parameters or fragments.");
-  }
+const apiUrl = (process.env.JELLYDUB_API_URL || "").trim().replace(/\/$/, "");
+let url;
+try { url = new URL(apiUrl); } catch { throw new Error("Set JELLYDUB_API_URL to a valid HTTPS backend URL."); }
+if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
+  throw new Error("JELLYDUB_API_URL must use HTTPS without credentials, query parameters or fragments.");
 }
 const output = path.join(root, "dist");
 await mkdir(output, { recursive: true });

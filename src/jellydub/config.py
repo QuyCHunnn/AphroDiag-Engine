@@ -66,7 +66,7 @@ class Config:
 
     def validate(self) -> None:
         for key, choices in (("source_lang", {"auto", "en", "vi"}), ("tts", {"edge", "vieneu", "gemini", "voxcpm2"}),
-                             ("pipeline_mode", {"sequential", "overlap"}),
+                             ("pipeline_mode", {"sequential"}),
                              ("speech_direction", {"local", "gemini", "off"}),
                              ("tts_precision", {"fp32", "int8"}),
                              ("mix", {"dub-only", "voiceover", "replace"}),
@@ -74,9 +74,6 @@ class Config:
                              ("subs", {"auto", "local", "download", "translate"})):
             if getattr(self, key) not in choices:
                 raise JellyDubError(f"Invalid {key}: {getattr(self, key)!r}; choose {', '.join(sorted(choices))}")
-        if self.pipeline_mode == "overlap" and (self.source_lang not in {"en", "vi"}
-                or (self.source_lang == "en" and self.translator != "opus-mt")):
-            raise JellyDubError("overlap requires explicit en/vi; English overlap currently supports opus-mt only")
         if type(self.tts_workers) is not int or self.tts_workers < 1:
             raise JellyDubError("tts_workers must be a positive integer")
         for key in ("tts_blas_threads", "tts_cpu_threads"):

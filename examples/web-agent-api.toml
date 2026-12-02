@@ -1,13 +1,9 @@
-# Requires an API implementing OpenAI chat/completions, not an arbitrary Agent protocol.
-# Set JELLYDUB_AGENT_API_KEY on the backend, or enter the key on /admin.
-# Replace URL/model with values from your provider before use.
+# Backend configuration; set the API key privately in /admin.
+# Requires an OpenAI-compatible chat/completions endpoint.
 [jellydub]
+gpu_required = true
+video_encoder = "auto"
+asr_model = "large-v3-turbo"
 translator = "openai-compatible"
 translator_model = "company-model-id"
 translator_base_url = "https://agent-api.example.invalid/v1"
-asr_model = "large-v3-turbo"
-asr_backend = "openvino"
-asr_device = "gpu"
-tts = "vieneu"
-tts_device = "cpu"
-translate_device = "cpu"

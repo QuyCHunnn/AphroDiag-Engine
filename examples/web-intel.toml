@@ -1,8 +1,0 @@
-# Host-controlled devices. Install the intel extra and verify your Intel driver.
-[jellydub]
-asr_model = "small"
-asr_backend = "openvino"
-asr_device = "gpu"
-# VieNeu v3 Turbo and OPUS use their CPU paths on Intel graphics.
-tts_device = "cpu"
-translate_device = "cpu"

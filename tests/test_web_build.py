@@ -32,12 +32,11 @@ def test_vercel_build_contains_only_public_assets(frontend):
     assert (output / 'app.js').read_bytes() == (frontend / 'app.js').read_bytes()
 
 
-def test_vercel_build_uses_configured_default_backend(frontend):
+def test_vercel_build_requires_explicit_backend(frontend):
     result = build(frontend, '')
-    assert result.returncode == 0, result.stderr
-    config = (frontend / 'dist/config.js').read_text()
-    assert '"apiUrl":"https://desktop-6lhrq47.tailebdbc2.ts.net:8443"' in config
-    assert '"hosted":true' in config
+    assert result.returncode != 0
+    assert 'Set JELLYDUB_API_URL' in result.stderr
+    assert not (frontend / 'dist').exists()
 
 
 @pytest.mark.parametrize('url', ['http://public.invalid', 'https://', 'https://secret@host.invalid',

@@ -25,7 +25,7 @@ USER jellydub
 EXPOSE 8770
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
     CMD python -c "import json, urllib.request; r=json.load(urllib.request.urlopen('http://127.0.0.1:8770/api/health', timeout=8)); assert r['ready']"
-CMD ["jellydub", "web", "--public", "--host", "0.0.0.0", "--port", "8770", "--data-dir", "/var/lib/jellydub/data", "--config", "/app/deploy/coolify.toml"]
+CMD ["jellydub", "web", "--public", "--host", "0.0.0.0", "--port", "8770", "--data-dir", "/var/lib/jellydub/data", "--config", "/app/deploy/cpu.toml"]
 
 FROM cpu AS nvidia
 USER root

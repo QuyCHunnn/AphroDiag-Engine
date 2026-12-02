@@ -1,7 +1,7 @@
 [project]
 name = "jellydub"
 version = "0.1.0"
-description = "Offline AI dubbing (EN SRT -> Vietnamese audio track) for Jellyfin"
+description = "English video to Vietnamese dubbed video and subtitles"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11,<3.14"
@@ -48,8 +48,7 @@ testpaths = ["tests"]
 markers = ["e2e: end-to-end test (needs ffmpeg + network for Edge-TTS)", "slow: downloads models"]
 addopts = "-m 'not e2e and not slow'"
 
-# CPU-only PyTorch by default (small download). For an NVIDIA GPU, remove this block or point
-# the index at https://download.pytorch.org/whl/cu126 and re-run `uv sync --extra translate`.
+# Local development uses CPU wheels. GPU Docker targets install vendor-specific wheels.
 [tool.uv.sources]
 torch = [{ index = "pytorch-cpu" }]
 torchvision = [{ index = "pytorch-cpu" }]

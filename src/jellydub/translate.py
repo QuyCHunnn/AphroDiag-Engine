@@ -636,7 +636,7 @@ def _translate_with_cue_backend(cues, translator, cache_dir, batch_size, on_prog
 
 
 def dialogue_groups(cues):
-    """Greedy unfinished pairs; shared by file translation and progressive prefetch."""
+    """Group unfinished cues for resumable file translation."""
     groups = []
     i = 0
     while i < len(cues):

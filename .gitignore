@@ -1,12 +1,6 @@
-.venv/
-.venv-igpu/
-.venv-igpu-next/
-artifacts/igpu-setup/model-cache/
-artifacts/performance-audit/**/cache/
 __pycache__/
 *.pyc
 .pytest_cache/
-.jellydub-cache/
 *.egg-info/
 dist/
 tests/e2e/_out/
@@ -40,14 +34,11 @@ tests/e2e/_out/
 /jellydub.voxcpm2.toml
 .DS_Store
 
-# Documentation is excluded; other local scripts stay off Git.
+# Archived documentation and local scripts
 /docs/
 
 /scripts/*
 !/scripts/check_gemini_tts_access.py
-!/scripts/setup_engine.py
-!/scripts/summarize_pipeline_trace.py
-!/scripts/trace_pipeline_job.py
 
 # Local interface review artifacts
 /.taste-skill/

@@ -3,7 +3,7 @@ source_lang = "auto" # detect Vietnamese filename tags/diacritics; en | vi overr
 translator = "opus-mt" # offline default; gemini = online API; agy / agy-stream = experimental CLI
 # translator_model = "MODEL_ID" # optional override; omit for the backend default
 # Gemini credentials: set GEMINI_API_KEY in your environment, never in this file.
-asr_model = "small" # used by `jellydub auto` only when no usable subtitle is found
+asr_model = "small" # `auto` always transcribes the video's audio
 asr_device = "auto" # auto | cpu | cuda (NVIDIA) | gpu (Intel)
 asr_backend = "auto" # auto | faster-whisper | openvino (extra intel)
 # Experimental native backend: asr_backend = "genai", source_lang = "en" or "vi"

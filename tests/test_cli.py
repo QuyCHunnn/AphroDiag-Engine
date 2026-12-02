@@ -86,7 +86,8 @@ def test_doctor(monkeypatch):
                                    '[jellydub]\nmkv="yes"', '[jellydub]\nmp4="yes"',
                                    '[jellydub]\nasr_model=""', '[jellydub]\nasr_device="tpu"',
                                    '[jellydub]\nsubtitle_font=""', '[jellydub]\nreference="bad"',
-                                   '[jellydub]\ncache_dir=42', '[jellydub]\nrate=1'])
+                                   '[jellydub]\ncache_dir=42', '[jellydub]\nrate=1',
+                                   '[jellydub]\npipeline_mode="overlap"'])
 def test_invalid_config(tmp_path, text):
     path = tmp_path / 'bad.toml'
     path.write_text(text)

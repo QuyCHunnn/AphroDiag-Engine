@@ -1,4 +1,4 @@
-"""Experimental OPUS adapter sharing the exact existing generation/guard policy."""
+"""OpenVINO OPUS adapter sharing the existing generation and quality guards."""
 from pathlib import Path
 import json
 import os

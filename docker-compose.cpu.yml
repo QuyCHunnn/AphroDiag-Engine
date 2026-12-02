@@ -7,7 +7,7 @@ services:
     build:
       context: .
       target: cpu
-    command: ["jellydub", "web", "--public", "--host", "0.0.0.0", "--port", "8770", "--data-dir", "/var/lib/jellydub/data", "--config", "/app/deploy/coolify.toml"]
+    command: ["jellydub", "web", "--public", "--host", "0.0.0.0", "--port", "8770", "--data-dir", "/var/lib/jellydub/data", "--config", "/app/deploy/cpu.toml"]
 
 volumes:
   backend-data:
